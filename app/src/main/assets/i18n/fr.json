@@ -820,7 +820,13 @@
     "仅支持图片附件": "Seules les pièces jointes d'images sont prises en charge",
     "无法读取所选图片": "Impossible de lire l'image sélectionnée",
     "所选图片为空": "L'image sélectionnée est vide",
-    "无法读取图片尺寸，请换一张图片": "Impossible de lire la taille de l'image, veuillez modifier une autre image"
+    "无法读取图片尺寸，请换一张图片": "Impossible de lire la taille de l'image, veuillez modifier une autre image",
+    "图片无法显示": "Image indisponible",
+    "计划已生成": "Plan généré",
+    "电脑版实施流程": "Flux d'implémentation du bureau",
+    "继续规划": "Continuer la planification",
+    "新任务实施": "Mettre en œuvre dans une nouvelle tâche",
+    "实施计划": "Mettre en œuvre le plan"
   },
   "templates": [
     {

@@ -47,6 +47,36 @@ class WorkspaceBehaviorTest {
     }
 
     @Test
+    fun historicalPlanWithoutStatusIsReadyForImplementation() {
+        val plan = TimelineItem(
+            id = "plan-1",
+            kind = TimelineKind.PLAN,
+            body = "1. Change the parser\n2. Add a test",
+        )
+
+        assertTrue(plan.isCompletedPlanForImplementation())
+    }
+
+    @Test
+    fun runningOrEmptyPlanIsNotReadyForImplementation() {
+        val running = TimelineItem(
+            id = "plan-2",
+            kind = TimelineKind.PLAN,
+            body = "Still planning",
+            status = "inProgress",
+        )
+        val empty = TimelineItem(
+            id = "plan-3",
+            kind = TimelineKind.PLAN,
+            body = "",
+            status = "completed",
+        )
+
+        assertFalse(running.isCompletedPlanForImplementation())
+        assertFalse(empty.isCompletedPlanForImplementation())
+    }
+
+    @Test
     fun reasoningOnlyAutoExpandsWhileItIsRunning() {
         assertTrue("inProgress".isTimelineItemRunning())
         assertTrue("running".isTimelineItemRunning())

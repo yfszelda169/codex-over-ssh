@@ -820,7 +820,13 @@
     "仅支持图片附件": "Only image attachments are supported",
     "无法读取所选图片": "Could not read the selected image",
     "所选图片为空": "The selected image is empty",
-    "无法读取图片尺寸，请换一张图片": "Unable to read image size, please change another image"
+    "无法读取图片尺寸，请换一张图片": "Unable to read image size, please change another image",
+    "图片无法显示": "Image unavailable",
+    "计划已生成": "Plan generated",
+    "电脑版实施流程": "Desktop implementation flow",
+    "继续规划": "Keep planning",
+    "新任务实施": "Implement in new task",
+    "实施计划": "Implement plan"
   },
   "templates": [
     {

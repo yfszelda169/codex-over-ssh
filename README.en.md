@@ -10,7 +10,7 @@ The phone is the viewer, composer, file picker, and approval surface. Code, cred
 [![GitHub release](https://img.shields.io/github/v/release/yfszelda169/codex-andriod-over-ssh)](https://github.com/yfszelda169/codex-andriod-over-ssh/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> Current source version: `0.4.1`
+> Current source version: `0.5.1`
 >
 > Repository: [yfszelda169/codex-andriod-over-ssh](https://github.com/yfszelda169/codex-andriod-over-ssh)
 >
@@ -118,9 +118,9 @@ Notes:
 ## Features
 
 - Conversations, projects, archive, pin, rename, fork, and context compaction
-- Streaming, steering, Plan, Goals, stop, and approvals
+- Streaming, steering, Plan implementation cards, Goals, stop, and approvals
 - Models, reasoning effort, service tiers, and permission profiles
-- Remote `@` file search, image input, file upload, and download
+- Remote `@` file search, image input with message rendering, file upload, and download
 - Image, audio, and video previews, plus Android share targets
 - Interactive terminal, MCP status/OAuth, Skills toggles, and plugin management
 - Changes, per-file diff, inline comments, staging, commits, reverts, and base-branch review

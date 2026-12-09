@@ -820,7 +820,13 @@
     "仅支持图片附件": "Sólo se admiten archivos adjuntos de imágenes",
     "无法读取所选图片": "No se pudo leer la imagen seleccionada",
     "所选图片为空": "La imagen seleccionada está vacía.",
-    "无法读取图片尺寸，请换一张图片": "No se puede leer el tamaño de la imagen, cambie otra imagen"
+    "无法读取图片尺寸，请换一张图片": "No se puede leer el tamaño de la imagen, cambie otra imagen",
+    "图片无法显示": "No se puede mostrar la imagen",
+    "计划已生成": "Plan generado",
+    "电脑版实施流程": "Flujo de implementación de escritorio",
+    "继续规划": "Seguir planificando",
+    "新任务实施": "Implementar en una tarea nueva",
+    "实施计划": "Implementar plan"
   },
   "templates": [
     {

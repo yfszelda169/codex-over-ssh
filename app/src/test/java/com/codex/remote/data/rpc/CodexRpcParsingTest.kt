@@ -36,6 +36,42 @@ class CodexRpcParsingTest {
     }
 
     @Test
+    fun preservesUserMessageImagesForTimelineRendering() {
+        val item = parse(
+            """{"type":"userMessage","id":"image-message","content":[{"type":"text","text":"Look at this"},{"type":"image","id":"image-1","name":"photo.png","url":"data:image/png;base64,AAAA"}]}""",
+        )
+
+        assertEquals(TimelineKind.USER, item?.kind)
+        assertEquals("Look at this", item?.body)
+        val image = item?.images?.singleOrNull()
+        assertEquals("image-1", image?.id)
+        assertEquals("photo.png", image?.displayName)
+        assertEquals("image/png", image?.mimeType)
+        assertEquals("data:image/png;base64,AAAA", image?.dataUrl)
+    }
+
+    @Test
+    fun keepsImagePlaceholderWhenProtocolOmitsImageUrl() {
+        val item = parse(
+            """{"type":"userMessage","id":"image-placeholder","content":[{"type":"image"}]}""",
+        )
+
+        assertEquals("[Image]", item?.body)
+        assertTrue(item?.images?.isEmpty() == true)
+    }
+
+    @Test
+    fun preservesCompletedPlanStatusForImplementationCard() {
+        val item = parse(
+            """{"type":"plan","id":"plan-1","text":"1. Change the parser\n2. Add a test","status":"completed"}""",
+        )
+
+        assertEquals(TimelineKind.PLAN, item?.kind)
+        assertEquals("completed", item?.status)
+        assertEquals("1. Change the parser\n2. Add a test", item?.body)
+    }
+
+    @Test
     fun parsesCommandWithAggregatedOutput() {
         val item = parse(
             """{"type":"commandExecution","id":"cmd-1","command":"git status --short","cwd":"/repo","status":"completed","aggregatedOutput":" M app.kt\n","exitCode":0}""",

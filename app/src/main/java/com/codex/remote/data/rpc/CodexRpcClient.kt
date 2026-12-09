@@ -1923,21 +1923,50 @@ class CodexRpcClient(
             val type = item.string("type") ?: return null
             val id = item.string("id") ?: "$type-${item.hashCode()}"
             return when (type) {
-                "userMessage" -> TimelineItem(
-                    id,
-                    TimelineKind.USER,
-                    body = item.array("content").mapNotNull { contentElement ->
+                "userMessage" -> {
+                    val contents = item.array("content")
+                    val images = contents.mapIndexedNotNull { index, contentElement ->
+                        val content = contentElement.asObject() ?: return@mapIndexedNotNull null
+                        if (content.string("type") !in setOf("image", "localImage")) {
+                            return@mapIndexedNotNull null
+                        }
+                        val url = content.string("url")
+                            ?: content.string("image_url")
+                            ?: return@mapIndexedNotNull null
+                        val mimeType = url.takeIf { it.startsWith("data:image/") }
+                            ?.removePrefix("data:")
+                            ?.substringBefore(';')
+                            .orEmpty()
+                        ComposerImageAttachment(
+                            id = content.string("id") ?: "$id-image-$index",
+                            displayName = content.string("name")
+                                ?: content.string("displayName")
+                                ?: "图片",
+                            mimeType = mimeType,
+                            dataUrl = url,
+                        )
+                    }
+                    val body = contents.mapNotNull { contentElement ->
                         val content = contentElement.asObject() ?: return@mapNotNull null
                         when (content.string("type")) {
                             "text" -> content.string("text")
-                            "image", "localImage" -> "[Image]"
+                            "image", "localImage" -> {
+                                val url = content.string("url") ?: content.string("image_url")
+                                if (url == null) "[Image]" else null
+                            }
                             "audio", "localAudio" -> "[Audio]"
                             "skill", "mention" -> content.string("name")?.let { "\$$it" }
                             else -> null
                         }
-                    }.joinToString("\n"),
-                    isGoal = item.boolean("goal"),
-                )
+                    }.joinToString("\n")
+                    TimelineItem(
+                        id,
+                        TimelineKind.USER,
+                        body = body,
+                        isGoal = item.boolean("goal"),
+                        images = images,
+                    )
+                }
                 "agentMessage" -> TimelineItem(id, TimelineKind.AGENT, body = item.string("text").orEmpty())
                 "reasoning" -> TimelineItem(
                     id,
@@ -1946,7 +1975,13 @@ class CodexRpcClient(
                     body = (item.array("summary").ifEmpty { item.array("content") })
                         .joinToString("\n") { it.jsonPrimitive.contentOrNull.orEmpty() },
                 )
-                "plan" -> TimelineItem(id, TimelineKind.PLAN, title = "计划", body = item.string("text").orEmpty())
+                "plan" -> TimelineItem(
+                    id,
+                    TimelineKind.PLAN,
+                    title = "计划",
+                    body = item.string("text").orEmpty(),
+                    status = item.string("status").orEmpty(),
+                )
                 "commandExecution" -> TimelineItem(
                     id,
                     TimelineKind.COMMAND,

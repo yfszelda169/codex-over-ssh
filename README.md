@@ -10,7 +10,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/yfszelda169/codex-andriod-over-ssh)](https://github.com/yfszelda169/codex-andriod-over-ssh/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> 当前源码版本：`0.4.1`
+> 当前源码版本：`0.5.1`
 >
 > 仓库：[yfszelda169/codex-andriod-over-ssh](https://github.com/yfszelda169/codex-andriod-over-ssh)
 >
@@ -122,9 +122,9 @@ test -S "$HOME/.codex/app-server-control/app-server-control.sock" && echo ready
 ## 主要功能
 
 - 会话、项目、归档、置顶、重命名、Fork 和上下文压缩
-- 流式输出、运行中转向、Plan、Goals、停止与审批
+- 流式输出、运行中转向、Plan 实施卡片、Goals、停止与审批
 - 模型、推理强度、服务等级和权限配置
-- `@` 远端文件模糊搜索、图片输入、文件上传和下载
+- `@` 远端文件模糊搜索、图片输入与消息回显、文件上传和下载
 - 图片/音频/视频预览，以及 Android 文本、图片、文件分享
 - 交互式终端、MCP 状态与 OAuth、Skills 启停、插件安装管理
 - Changes、逐文件 diff、行内评论、暂存、提交、撤销和基线分支审查

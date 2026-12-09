@@ -1537,14 +1537,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val userItem = TimelineItem(
                 id = localItemId,
                 kind = TimelineKind.USER,
-                body = buildString {
-                    append(promptForTurn)
-                    attachments.forEach { attachment ->
-                        if (isNotEmpty()) append('\n')
-                        append("[Image: ${attachment.displayName}]")
-                    }
-                },
+                body = promptForTurn,
                 isGoal = asGoal,
+                images = attachments,
             )
             if (!asGoal && steeringThreadId == null) {
                 activeTurnUserItemId = localItemId
@@ -3723,8 +3718,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             localUserIndex >= 0 -> state.timeline[localUserIndex]
             else -> null
         }
-        val merged = if (item.kind == TimelineKind.USER && previous?.durationMs != null) {
-            item.copy(durationMs = previous.durationMs)
+        val merged = if (item.kind == TimelineKind.USER && previous != null) {
+            var next = item
+            if (previous.durationMs != null) {
+                next = next.copy(durationMs = previous.durationMs)
+            }
+            if (next.images.isEmpty() && previous.images.isNotEmpty()) {
+                next = next.copy(images = previous.images)
+            }
+            next
         } else {
             item
         }

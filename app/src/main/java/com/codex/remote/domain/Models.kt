@@ -475,6 +475,7 @@ data class TimelineItem(
     val fileChanges: List<FileChangeSummary> = emptyList(),
     val isGoal: Boolean = false,
     val durationMs: Long? = null,
+    val images: List<ComposerImageAttachment> = emptyList(),
 )
 
 @Serializable

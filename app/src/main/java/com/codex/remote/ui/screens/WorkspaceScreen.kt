@@ -2273,7 +2273,17 @@ private fun TimelineRow(item: TimelineItem, modifier: Modifier) {
                 shape = RoundedCornerShape(CodexRadius.card),
             ) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                    SelectionContainer { Text(item.body, style = MaterialTheme.typography.bodyLarge) }
+                    if (item.images.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item.images.forEach { attachment ->
+                                TimelineImageAttachmentView(attachment)
+                            }
+                        }
+                    }
+                    if (item.body.isNotBlank()) {
+                        if (item.images.isNotEmpty()) Spacer(Modifier.height(9.dp))
+                        SelectionContainer { Text(item.body, style = MaterialTheme.typography.bodyLarge) }
+                    }
                     if (item.isGoal) {
                         Spacer(Modifier.height(7.dp))
                         Row(
@@ -2364,6 +2374,69 @@ private fun TimelineRow(item: TimelineItem, modifier: Modifier) {
         )
     }
 }
+
+@Composable
+private fun TimelineImageAttachmentView(attachment: ComposerImageAttachment) {
+    var image by remember(attachment.id, attachment.dataUrl) {
+        mutableStateOf<ImageBitmap?>(null)
+    }
+    LaunchedEffect(attachment.id, attachment.dataUrl) {
+        image = withContext(Dispatchers.IO) {
+            decodeComposerImageDataUrl(attachment.dataUrl, maxDimension = 1_024)
+        }
+    }
+    val bitmap = image
+    if (bitmap != null) {
+        ComposeImage(
+            bitmap = bitmap,
+            contentDescription = attachment.displayName.ifBlank { "图片" },
+            modifier = Modifier.widthIn(max = 320.dp)
+                .heightIn(max = 320.dp)
+                .clip(RoundedCornerShape(CodexRadius.card)),
+            contentScale = ContentScale.Fit,
+        )
+    } else {
+        Surface(
+            shape = RoundedCornerShape(CodexRadius.card),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    attachment.displayName.ifBlank { "图片无法显示" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private fun decodeComposerImageDataUrl(dataUrl: String, maxDimension: Int): ImageBitmap? = runCatching {
+    if (!dataUrl.startsWith("data:image/")) return@runCatching null
+    val separator = dataUrl.indexOf(',')
+    if (separator < 0 || !dataUrl.substring(0, separator).endsWith(";base64")) {
+        return@runCatching null
+    }
+    val bytes = Base64.decode(dataUrl.substring(separator + 1), Base64.DEFAULT)
+    if (bytes.isEmpty()) return@runCatching null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+    val bitmap = BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply {
+            inSampleSize = composerImageSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+        },
+    ) ?: return@runCatching null
+    bitmap.asImageBitmap()
+}.getOrNull()
 
 @Composable
 private fun FileChangesTool(item: TimelineItem, modifier: Modifier) {
@@ -3311,6 +3384,7 @@ private fun Composer(
     var showRemotePathPicker by remember(state.selectedThreadId) { mutableStateOf(false) }
     var connectionMenuOpen by remember { mutableStateOf(false) }
     var goalModeActive by remember(state.selectedThreadId) { mutableStateOf(false) }
+    var dismissedPlanItemId by remember(state.selectedThreadId) { mutableStateOf<String?>(null) }
     var restoredPendingSubmission by remember(state.selectedThreadId) { mutableStateOf(false) }
     var policyMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -3376,6 +3450,13 @@ private fun Composer(
     val selectedModel = state.models.firstOrNull { it.id == state.selectedModel }
     val selectedServiceTier = selectedModel?.serviceTiers?.firstOrNull { it.id == state.selectedServiceTier }
     val supportsImages = selectedModel?.inputModalities?.any { it.equals("image", true) } == true
+    val latestCompletedPlan = state.timeline.lastOrNull(TimelineItem::isCompletedPlanForImplementation)
+    val showPlanImplementation =
+        state.selectedCollaborationMode == "plan" &&
+            !state.isTurnRunning &&
+            latestCompletedPlan != null &&
+            latestCompletedPlan.id != dismissedPlanItemId
+    val planForImplementation = latestCompletedPlan.takeIf { showPlanImplementation }
     LaunchedEffect(state.inboundComposerShare?.id, state.selectedThreadId, supportsImages) {
         val share = state.inboundComposerShare ?: return@LaunchedEffect
         val importedImages = mutableListOf<ComposerImageAttachment>()
@@ -3552,6 +3633,21 @@ private fun Composer(
         )).distinctBy { "${it.kind}:${it.path}" }
     }
 
+    fun implementPlan(plan: TimelineItem, freshThread: Boolean) {
+        dismissedPlanItemId = plan.id
+        val prompt = if (freshThread) {
+            "Implement this plan in this new task:\n\n${plan.body}"
+        } else {
+            "Implement the plan."
+        }
+        if (freshThread) {
+            onNewThread()
+        } else {
+            onSetCollaborationMode("default")
+        }
+        onSend(prompt, emptyList(), emptyList(), emptyList(), false)
+    }
+
     fun activateGoalMode() {
         goalModeActive = true
         if (state.selectedCollaborationMode == "plan") onSetCollaborationMode("default")
@@ -3673,6 +3769,14 @@ private fun Composer(
                             token = option.token,
                         )).distinctBy { "${it.kind}:${it.path}" }
                     },
+                )
+            }
+            planForImplementation?.let { plan ->
+                PlanImplementationCard(
+                    plan = plan,
+                    onImplement = { implementPlan(plan, freshThread = false) },
+                    onImplementFresh = { implementPlan(plan, freshThread = true) },
+                    onContinuePlanning = { dismissedPlanItemId = plan.id },
                 )
             }
             state.threadGoal?.let { goal ->
@@ -4698,6 +4802,67 @@ internal fun remotePathComposerToken(root: String, path: String): String {
     val relative = if (path.startsWith(rootPrefix, ignoreCase = windows)) path.substring(rootPrefix.length) else path
     val normalized = relative.replace('\\', '/')
     return if (' ' in normalized) "@\"$normalized\"" else "@$normalized"
+}
+
+internal fun TimelineItem.isCompletedPlanForImplementation(): Boolean =
+    kind == TimelineKind.PLAN &&
+        body.isNotBlank() &&
+        (status.isBlank() || status.equals("completed", ignoreCase = true))
+
+@Composable
+private fun PlanImplementationCard(
+    plan: TimelineItem,
+    onImplement: () -> Unit,
+    onImplementFresh: () -> Unit,
+    onContinuePlanning: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp)
+            .padding(horizontal = CodexSpacing.pageGutter, vertical = 4.dp)
+            .testTag("plan-implementation-card"),
+        shape = RoundedCornerShape(CodexRadius.card),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.List,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("计划已生成", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "电脑版实施流程",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                plan.body,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onContinuePlanning) { Text("继续规划") }
+                Spacer(Modifier.width(4.dp))
+                OutlinedButton(onClick = onImplementFresh) { Text("新任务实施") }
+                Spacer(Modifier.width(6.dp))
+                Button(onClick = onImplement) { Text("实施计划") }
+            }
+        }
+    }
 }
 
 @Composable
