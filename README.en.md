@@ -10,7 +10,7 @@ The phone is the viewer, composer, file picker, and approval surface. Code, cred
 [![GitHub release](https://img.shields.io/github/v/release/yfszelda169/codex-andriod-over-ssh)](https://github.com/yfszelda169/codex-andriod-over-ssh/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> Current source version: `0.5.1`
+> Current source version: `0.5.2`
 >
 > Repository: [yfszelda169/codex-andriod-over-ssh](https://github.com/yfszelda169/codex-andriod-over-ssh)
 >

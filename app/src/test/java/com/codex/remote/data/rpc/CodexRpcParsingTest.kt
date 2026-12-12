@@ -3,8 +3,11 @@ package com.codex.remote.data.rpc
 import com.codex.remote.domain.TimelineKind
 import com.codex.remote.domain.ThreadGoalStatus
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -12,6 +15,62 @@ import org.junit.Test
 
 class CodexRpcParsingTest {
     private val json = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun approvalResponsePreservesNumericRequestIdType() {
+        val response = CodexRpcClient.approvalResponseMessage(
+            JsonPrimitive(0),
+            buildJsonObject { put("decision", "acceptForSession") },
+        )
+
+        assertEquals(JsonPrimitive(0), response["id"])
+        assertEquals(false, response["id"]?.jsonPrimitive?.isString)
+    }
+
+    @Test
+    fun approvalResponsePreservesStringRequestIdType() {
+        val response = CodexRpcClient.approvalResponseMessage(
+            JsonPrimitive("approval-0"),
+            buildJsonObject { put("decision", "accept") },
+        )
+
+        assertEquals(JsonPrimitive("approval-0"), response["id"])
+        assertEquals(true, response["id"]?.jsonPrimitive?.isString)
+    }
+
+    @Test
+    fun resumeRecoversActiveTurnIdFromInitialPage() {
+        val result = json.parseToJsonElement(
+            """
+                {
+                  "initialTurnsPage": {
+                    "data": [
+                      {"id": "turn-active", "status": "inProgress"},
+                      {"id": "turn-complete", "status": "completed"}
+                    ]
+                  }
+                }
+            """.trimIndent(),
+        ).jsonObject
+
+        assertEquals("turn-active", CodexRpcClient.activeTurnIdFromResume(result, null))
+    }
+
+    @Test
+    fun resumeRecoversActiveTurnIdFromLegacyThreadTurns() {
+        val thread = json.parseToJsonElement(
+            """
+                {
+                  "turns": [
+                    {"id": "turn-complete", "status": "completed"},
+                    {"id": "turn-active", "status": {"type": "inProgress"}}
+                  ]
+                }
+            """.trimIndent(),
+        ).jsonObject
+
+        assertEquals("turn-active", CodexRpcClient.activeTurnIdFromResume(buildJsonObject {}, thread))
+    }
 
     @Test
     fun parsesAgentMessage() {

@@ -1227,6 +1227,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     olderHistoryError = null,
                     consumedHistoryCursors = emptySet(),
                     isBusy = false,
+                    isTurnRunning = session.activeTurnId != null || thread.status.isRemoteThreadActive(),
+                    activeTurnId = session.activeTurnId,
                     selectedModel = model?.id ?: state.selectedModel,
                     selectedReasoningEffort = session.reasoningEffort
                         ?.takeIf { effort -> model?.supports(effort) == true }

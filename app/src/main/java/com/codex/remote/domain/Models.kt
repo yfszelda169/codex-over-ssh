@@ -1,6 +1,7 @@
 package com.codex.remote.domain
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import com.codex.remote.i18n.AppLanguage
 import java.util.Locale
 import java.util.UUID
@@ -295,6 +296,7 @@ data class RemoteThreadSession(
     val reasoningEffort: String?,
     val serviceTier: String?,
     val cwd: String,
+    val activeTurnId: String? = null,
     val olderHistoryCursor: String? = null,
     val collaborationMode: String? = null,
     val approvalPolicy: String? = null,
@@ -536,6 +538,7 @@ data class ApprovalQuestion(
 
 data class ApprovalRequest(
     val requestId: String,
+    val requestIdValue: JsonElement? = null,
     val kind: ApprovalKind,
     val title: String,
     val detail: String,

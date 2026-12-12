@@ -984,6 +984,7 @@ class CodexRpcClient(
         reasoningEffort = result.string("reasoningEffort"),
         serviceTier = result.string("serviceTier"),
         cwd = result.string("cwd") ?: thread?.string("cwd") ?: fallbackCwd,
+        activeTurnId = activeTurnIdFromResume(result, thread),
         olderHistoryCursor = olderHistoryCursor,
         collaborationMode = result.obj("collaborationMode")?.string("mode"),
         approvalPolicy = result.string("approvalPolicy"),
@@ -1092,7 +1093,7 @@ class CodexRpcClient(
             }
             else -> buildJsonObject { put("decision", decision) }
         }
-        respond(request.requestId, result)
+        respond(request.requestIdValue ?: JsonPrimitive(request.requestId), result)
     }
 
     suspend fun request(method: String, params: JsonObject = buildJsonObject {}): JsonObject {
@@ -1116,10 +1117,8 @@ class CodexRpcClient(
         put("params", params)
     })
 
-    private suspend fun respond(id: String, result: JsonObject) = send(buildJsonObject {
-        id.toLongOrNull()?.let { put("id", it) } ?: put("id", id)
-        put("result", result)
-    })
+    private suspend fun respond(id: JsonElement, result: JsonObject) =
+        send(approvalResponseMessage(id, result))
 
     private suspend fun send(message: JsonObject) = writeMutex.withLock {
         withContext(Dispatchers.IO) {
@@ -1139,7 +1138,8 @@ class CodexRpcClient(
                     _events.emit(AppServerEvent.Diagnostic("无法解析 app-server 输出：$line"))
                     continue
                 }
-                val id = message["id"]?.jsonPrimitive?.contentOrNull
+                val idValue = message["id"]
+                val id = idValue?.jsonPrimitive?.contentOrNull
                 if (id != null && (message.containsKey("result") || message.containsKey("error"))) {
                     val deferred = pending.remove(id)
                     val error = message.obj("error")
@@ -1157,7 +1157,11 @@ class CodexRpcClient(
                 }
                 val method = message.string("method") ?: continue
                 val params = message.obj("params") ?: buildJsonObject {}
-                if (id != null) handleServerRequest(id, method, params) else handleNotification(method, params)
+                if (idValue != null && id != null) {
+                    handleServerRequest(idValue, id, method, params)
+                } else {
+                    handleNotification(method, params)
+                }
             }
             _events.emit(AppServerEvent.Failure("远端 app-server 已断开", fatal = true))
         } catch (cancelled: CancellationException) {
@@ -1328,10 +1332,16 @@ class CodexRpcClient(
         }
     }
 
-    private suspend fun handleServerRequest(id: String, method: String, params: JsonObject) {
+    private suspend fun handleServerRequest(
+        idValue: JsonElement,
+        id: String,
+        method: String,
+        params: JsonObject,
+    ) {
         val request = when (method) {
             "item/commandExecution/requestApproval", "execCommandApproval" -> ApprovalRequest(
                 requestId = id,
+                requestIdValue = idValue,
                 kind = ApprovalKind.COMMAND,
                 title = "允许执行命令？",
                 detail = params.string("command") ?: params.string("reason") ?: "远端 Codex 请求执行命令",
@@ -1340,6 +1350,7 @@ class CodexRpcClient(
             )
             "item/fileChange/requestApproval", "applyPatchApproval" -> ApprovalRequest(
                 requestId = id,
+                requestIdValue = idValue,
                 kind = ApprovalKind.FILE_CHANGE,
                 title = "允许修改文件？",
                 detail = params.string("reason") ?: params.string("grantRoot") ?: "远端 Codex 请求写入项目",
@@ -1348,6 +1359,7 @@ class CodexRpcClient(
             )
             "item/permissions/requestApproval" -> ApprovalRequest(
                 requestId = id,
+                requestIdValue = idValue,
                 kind = ApprovalKind.PERMISSION,
                 title = "允许额外权限？",
                 detail = params.string("reason") ?: "远端 Codex 请求额外文件或网络权限",
@@ -1367,6 +1379,7 @@ class CodexRpcClient(
                 }
                 ApprovalRequest(
                     requestId = id,
+                    requestIdValue = idValue,
                     kind = ApprovalKind.USER_INPUT,
                     title = questions.firstOrNull()?.header?.ifBlank { null } ?: "Codex 需要你的输入",
                     detail = questions.firstOrNull()?.question ?: "请输入回复",
@@ -1375,12 +1388,44 @@ class CodexRpcClient(
                     questions = questions,
                 )
             }
-            else -> ApprovalRequest(id, ApprovalKind.UNKNOWN, "远端请求", method, method, params.toString())
+            else -> ApprovalRequest(
+                requestId = id,
+                requestIdValue = idValue,
+                kind = ApprovalKind.UNKNOWN,
+                title = "远端请求",
+                detail = method,
+                rawMethod = method,
+                rawParams = params.toString(),
+            )
         }
         _events.emit(AppServerEvent.Approval(params.string("threadId"), request))
     }
 
     companion object {
+        internal fun activeTurnIdFromResume(result: JsonObject, thread: JsonObject?): String? {
+            val turns = result.obj("initialTurnsPage")
+                ?.array("data")
+                ?.takeIf { it.isNotEmpty() }
+                ?: thread?.array("turns").orEmpty()
+            return turns.asReversed()
+                .firstOrNull { turn ->
+                    val status = turn.asObject()?.get("status")
+                    when (status) {
+                        is JsonPrimitive -> status.contentOrNull.equals("inProgress", ignoreCase = true)
+                        is JsonObject -> status.string("type").equals("inProgress", ignoreCase = true)
+                        else -> false
+                    }
+                }
+                ?.asObject()
+                ?.string("id")
+        }
+
+        internal fun approvalResponseMessage(id: JsonElement, result: JsonObject): JsonObject =
+            buildJsonObject {
+                put("id", id)
+                put("result", result)
+            }
+
         internal fun initializeParams(): JsonObject = buildJsonObject {
             put("clientInfo", buildJsonObject {
                 put("name", "codex_remote_android")

@@ -3336,6 +3336,11 @@ private fun String.isEscapedAt(index: Int): Boolean {
     return slashes % 2 == 1
 }
 
+internal fun shouldRestoreFailedSubmission(
+    failedThreadId: String?,
+    selectedThreadId: String?,
+): Boolean = failedThreadId == selectedThreadId
+
 @Composable
 private fun Composer(
     state: AppUiState,
@@ -3434,7 +3439,7 @@ private fun Composer(
     }
     LaunchedEffect(state.failedComposerSubmission?.id, state.selectedThreadId) {
         val failed = state.failedComposerSubmission ?: return@LaunchedEffect
-        if (failed.threadId != null && failed.threadId != state.selectedThreadId) {
+        if (!shouldRestoreFailedSubmission(failed.threadId, state.selectedThreadId)) {
             return@LaunchedEffect
         }
         text = TextFieldValue(failed.text)

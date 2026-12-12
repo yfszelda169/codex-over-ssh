@@ -85,6 +85,15 @@ class WorkspaceBehaviorTest {
     }
 
     @Test
+    fun failedComposerDraftStaysInItsOriginalThreadContext() {
+        assertTrue(shouldRestoreFailedSubmission(null, null))
+        assertTrue(shouldRestoreFailedSubmission("thread-a", "thread-a"))
+        assertFalse(shouldRestoreFailedSubmission(null, "thread-a"))
+        assertFalse(shouldRestoreFailedSubmission("thread-a", null))
+        assertFalse(shouldRestoreFailedSubmission("thread-a", "thread-b"))
+    }
+
+    @Test
     fun markdownLatexNormalizationLeavesCodeUntouched() {
         val markdown = """Inline ${'$'}x^2 + y^2${'$'}.
 `val raw = "${'$'}notMath${'$'}"`
