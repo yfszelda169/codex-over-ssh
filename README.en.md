@@ -10,7 +10,7 @@ The phone is the viewer, composer, file picker, and approval surface. Code, cred
 [![GitHub release](https://img.shields.io/github/v/release/yfszelda169/codex-andriod-over-ssh)](https://github.com/yfszelda169/codex-andriod-over-ssh/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-> Current source version: `0.5.2`
+> Current source version: `0.5.8`
 >
 > Repository: [yfszelda169/codex-andriod-over-ssh](https://github.com/yfszelda169/codex-andriod-over-ssh)
 >
@@ -96,6 +96,8 @@ In ordinary stdio mode, the app-server process ends when SSH disconnects, so a r
 
 With the official app-server daemon, a task can continue while the phone is locked or offline. The app reconnects through `codex app-server proxy` without `nc` or another bridge.
 
+With the daemon enabled, the app releases its current thread subscription 15 seconds after entering the background without interrupting the remote task. Returning to the foreground, or opening the same conversation on another device, resumes the thread and synchronizes its live state for Pad-to-phone handoff.
+
 Enable it on macOS/Linux:
 
 ```bash
@@ -125,6 +127,9 @@ Notes:
 - Interactive terminal, MCP status/OAuth, Skills toggles, and plugin management
 - Changes, per-file diff, inline comments, staging, commits, reverts, and base-branch review
 - Completion and approval notifications with direct conversation navigation
+- Multi-session runtime: one foreground and up to three background tasks, with running/approval/completed/failed/unread badges and per-task notifications
+- In-app snackbars dismiss when tapping elsewhere; lock-screen restoration reloads the conversation and scrolls to the latest message
+- Foreground incremental sync keeps the open conversation aligned when another device updates the same thread
 - Daily Token totals that survive restarts
 - Themes, font scaling, data saver, and SSH keepalive
 - Phone drawer, tablet sidebar, and responsive settings

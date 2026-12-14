@@ -613,6 +613,9 @@ class CodexRpcClient(
         request("thread/delete", threadMutationParams(threadId))
     }
 
+    suspend fun unsubscribeThread(threadId: String): String? =
+        request("thread/unsubscribe", threadUnsubscribeParams(threadId)).string("status")
+
     suspend fun compactThread(threadId: String) {
         request("thread/compact/start", buildJsonObject { put("threadId", threadId) })
     }
@@ -1011,6 +1014,28 @@ class CodexRpcClient(
         )
     }
 
+    suspend fun readThread(threadId: String): RemoteThread? {
+        val result = request("thread/read", buildJsonObject {
+            put("threadId", threadId)
+            put("includeTurns", false)
+        })
+        return result.obj("thread")?.let(::parseThread)
+    }
+
+    suspend fun loadLatestThreadTail(
+        threadId: String,
+        turnCount: Int = LATEST_THREAD_TAIL_TURNS,
+        itemsView: String = "full",
+    ): List<TimelineItem> {
+        val result = request("thread/turns/list", buildJsonObject {
+            put("threadId", threadId)
+            put("limit", turnCount.coerceAtLeast(1))
+            put("sortDirection", "desc")
+            put("itemsView", itemsView)
+        })
+        return parseTurnsTimeline(result.array("data"))
+    }
+
     suspend fun startTurn(
         threadId: String,
         text: String,
@@ -1091,7 +1116,9 @@ class CodexRpcClient(
                 )
                 put("scope", if (decision == "acceptForSession") "session" else "turn")
             }
-            else -> buildJsonObject { put("decision", decision) }
+            ApprovalKind.COMMAND, ApprovalKind.FILE_CHANGE ->
+                approvalDecisionResult(request.rawMethod, decision)
+            ApprovalKind.UNKNOWN -> buildJsonObject { put("decision", decision) }
         }
         respond(request.requestIdValue ?: JsonPrimitive(request.requestId), result)
     }
@@ -1251,7 +1278,7 @@ class CodexRpcClient(
             }
             "account/updated" -> _events.emit(AppServerEvent.AccountChanged)
             "thread/started", "thread/status/changed", "thread/archived", "thread/deleted", "thread/closed",
-            "thread/name/updated", "thread/unarchived" ->
+            "thread/name/updated", "thread/unarchived", "thread/readState/changed" ->
                 _events.emit(AppServerEvent.ThreadsChanged)
             "skills/changed" -> _events.emit(AppServerEvent.SkillsChanged)
             "thread/goal/updated" -> {
@@ -1426,6 +1453,30 @@ class CodexRpcClient(
                 put("result", result)
             }
 
+        internal fun approvalDecisionResult(method: String, decision: String): JsonObject {
+            val legacyMethod = method == "execCommandApproval" || method == "applyPatchApproval"
+            if (!legacyMethod) {
+                return buildJsonObject { put("decision", decision) }
+            }
+            return buildJsonObject {
+                when (decision) {
+                    "accept" -> put("decision", "approved")
+                    "acceptForSession" -> put("decision", "approved_for_session")
+                    "decline" -> put(
+                        "decision",
+                        buildJsonObject {
+                            put(
+                                "denied",
+                                buildJsonObject { put("rejection", "rejected by user") },
+                            )
+                        },
+                    )
+                    "cancel" -> put("decision", "abort")
+                    else -> put("decision", decision)
+                }
+            }
+        }
+
         internal fun initializeParams(): JsonObject = buildJsonObject {
             put("clientInfo", buildJsonObject {
                 put("name", "codex_remote_android")
@@ -1536,6 +1587,10 @@ class CodexRpcClient(
         }
 
         internal fun threadMutationParams(threadId: String): JsonObject = buildJsonObject {
+            put("threadId", threadId)
+        }
+
+        internal fun threadUnsubscribeParams(threadId: String): JsonObject = buildJsonObject {
             put("threadId", threadId)
         }
 
@@ -2191,6 +2246,7 @@ private const val THREAD_PAGE_SIZE = 100
 private const val MODEL_PAGE_SIZE = 100
 private const val MCP_STATUS_PAGE_SIZE = 100
 private const val PERMISSION_PROFILE_PAGE_SIZE = 100
+private const val LATEST_THREAD_TAIL_TURNS = 3
 internal const val THREAD_HISTORY_PAGE_SIZE = 5
 
 internal fun selectOlderHistoryCursor(

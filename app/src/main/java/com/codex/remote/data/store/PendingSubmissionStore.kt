@@ -15,6 +15,11 @@ class PendingSubmissionStore(context: Context) {
     }
 
     suspend fun save(submission: FailedComposerSubmission) = withContext(Dispatchers.IO) {
+        saveBlocking(submission)
+    }
+
+    @Synchronized
+    fun saveBlocking(submission: FailedComposerSubmission) {
         target.parentFile?.mkdirs()
         val temporary = File(target.parentFile, "${target.name}.tmp")
         temporary.writeText(

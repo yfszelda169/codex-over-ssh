@@ -379,6 +379,26 @@ data class RemoteTerminalState(
     val exitCode: Int? = null,
 )
 
+enum class ThreadActivityPhase {
+    RUNNING,
+    APPROVAL,
+    COMPLETED,
+    FAILED,
+}
+
+data class BackgroundThreadState(
+    val threadId: String,
+    val timeline: List<TimelineItem> = emptyList(),
+    val isTurnRunning: Boolean = false,
+    val activeTurnId: String? = null,
+    val pendingApproval: ApprovalRequest? = null,
+    val tokenUsage: RemoteThreadTokenUsage? = null,
+    val phase: ThreadActivityPhase = ThreadActivityPhase.RUNNING,
+    val unread: Boolean = false,
+    val error: String? = null,
+    val updatedAtMs: Long = 0,
+)
+
 data class RateLimitWindowSnapshot(
     val usedPercent: Double,
     val windowDurationMinutes: Long?,
@@ -604,11 +624,13 @@ data class AppUiState(
     val composerCatalogUpdatedAtMs: Long = 0,
     val selectedProjectPath: String? = null,
     val selectedThreadId: String? = null,
+    val backgroundThreads: Map<String, BackgroundThreadState> = emptyMap(),
     val threadGoal: ThreadGoal? = null,
     val isGoalLoading: Boolean = false,
     val goalError: String? = null,
     val timelineThreadId: String? = null,
     val timeline: List<TimelineItem> = emptyList(),
+    val conversationScrollRequestId: Long = 0,
     val remoteAssets: Map<String, RemoteAssetState> = emptyMap(),
     val olderHistoryCursor: String? = null,
     val hasOlderHistory: Boolean = false,
@@ -654,6 +676,7 @@ data class AppUiState(
     val activeTurnId: String? = null,
     val reviewThreadId: String? = null,
     val pendingApproval: ApprovalRequest? = null,
+    val pendingApprovalThreadId: String? = null,
     val pendingHostKeyFingerprint: String? = null,
     val isRestoringLastConnection: Boolean = true,
     val showConnections: Boolean = false,
@@ -682,6 +705,24 @@ data class AppUiState(
     val isBusy: Boolean = false,
     val notice: String? = null,
 )
+
+val AppUiState.hasActiveThreadRuns: Boolean
+    get() = isTurnRunning ||
+        backgroundThreads.values.any(BackgroundThreadState::isTurnRunning)
+
+fun AppUiState.threadActivityFor(threadId: String): ThreadActivityPhase? =
+    if (threadId == selectedThreadId) {
+        when {
+            pendingApproval != null -> ThreadActivityPhase.APPROVAL
+            isTurnRunning -> ThreadActivityPhase.RUNNING
+            else -> null
+        }
+    } else {
+        backgroundThreads[threadId]?.phase
+    }
+
+fun AppUiState.threadIsUnread(threadId: String): Boolean =
+    threadId != selectedThreadId && backgroundThreads[threadId]?.unread == true
 
 val AppUiState.isDataSaverActive: Boolean
     get() = when (dataSaverMode) {
@@ -744,6 +785,7 @@ internal fun AppUiState.withThreadArchived(threadId: String): AppUiState {
     return copy(
         threads = remaining,
         projects = remainingProjects,
+        backgroundThreads = backgroundThreads - threadId,
         selectedProjectPath = nextProjectPath,
         selectedThreadId = selectedThreadId.takeUnless { archivedSelectedThread },
         threadGoal = if (archivedSelectedThread) null else threadGoal,
@@ -789,6 +831,22 @@ internal fun mergeConversationHistory(
         local
     }
     return remote + localSuffix.filterNot { it.id in remoteIds }
+}
+
+internal fun mergeTimelineTail(
+    local: List<TimelineItem>,
+    remoteTail: List<TimelineItem>,
+): List<TimelineItem> {
+    if (remoteTail.isEmpty()) return local
+    if (local.isEmpty()) return remoteTail
+    val remoteIds = remoteTail.mapTo(HashSet()) { it.id }
+    val firstOverlapIndex = local.indexOfFirst { it.id in remoteIds }
+    if (firstOverlapIndex < 0) {
+        val localIds = local.mapTo(HashSet()) { it.id }
+        return local + remoteTail.filterNot { it.id in localIds }
+    }
+    return local.take(firstOverlapIndex) +
+        mergeConversationHistory(remoteTail, local.drop(firstOverlapIndex))
 }
 
 data class RemoteConfigSnapshot(

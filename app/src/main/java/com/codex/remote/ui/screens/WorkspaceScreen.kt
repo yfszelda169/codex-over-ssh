@@ -211,6 +211,7 @@ import com.codex.remote.domain.RemoteThreadTokenUsage
 import com.codex.remote.domain.RemoteThread
 import com.codex.remote.domain.ReviewTargetKind
 import com.codex.remote.domain.SavedConnection
+import com.codex.remote.domain.ThreadActivityPhase
 import com.codex.remote.domain.TimelineItem
 import com.codex.remote.domain.TimelineKind
 import com.codex.remote.domain.ThreadGoal
@@ -220,6 +221,8 @@ import com.codex.remote.domain.composerFileToken
 import com.codex.remote.domain.findComposerTrigger
 import com.codex.remote.domain.isDataSaverActive
 import com.codex.remote.domain.shouldAutoFetchRemoteImages
+import com.codex.remote.domain.threadActivityFor
+import com.codex.remote.domain.threadIsUnread
 import com.codex.remote.domain.remoteFileReferences
 import com.codex.remote.domain.remoteHomePath
 import com.codex.remote.domain.remoteImageReferences
@@ -738,6 +741,13 @@ private fun WorkspaceSidebar(
                         onArchive = { onArchiveThread(thread) },
                         isPinned = thread.id in state.pinnedThreadIds,
                         onSetPinned = { onSetThreadPinned(thread, it) },
+                        activityPhase = state.threadActivityFor(thread.id)
+                            ?: thread.status.takeIf {
+                                thread.id != state.selectedThreadId &&
+                                    it.contains("active", true)
+                            }
+                                ?.let { ThreadActivityPhase.RUNNING },
+                        unread = state.threadIsUnread(thread.id),
                     )
                 }
             }
@@ -752,6 +762,13 @@ private fun WorkspaceSidebar(
                         onArchive = { onArchiveThread(thread) },
                         isPinned = thread.id in state.pinnedThreadIds,
                         onSetPinned = { onSetThreadPinned(thread, it) },
+                        activityPhase = state.threadActivityFor(thread.id)
+                            ?: thread.status.takeIf {
+                                thread.id != state.selectedThreadId &&
+                                    it.contains("active", true)
+                            }
+                                ?.let { ThreadActivityPhase.RUNNING },
+                        unread = state.threadIsUnread(thread.id),
                     )
                 }
             }
@@ -848,6 +865,8 @@ private fun ThreadSidebarRow(
     thread: RemoteThread,
     selected: Boolean,
     isPinned: Boolean,
+    activityPhase: ThreadActivityPhase?,
+    unread: Boolean,
     onSelect: () -> Unit,
     onRename: () -> Unit,
     onArchive: () -> Unit,
@@ -877,6 +896,10 @@ private fun ThreadSidebarRow(
                 maxLines = 1,
             )
         }
+        if (activityPhase != null) {
+            ThreadActivityBadge(activityPhase, unread)
+            Spacer(Modifier.width(5.dp))
+        }
         if (isPinned) {
             Icon(
                 Icons.Outlined.PushPin,
@@ -885,9 +908,6 @@ private fun ThreadSidebarRow(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.width(4.dp))
-        }
-        if (thread.status.contains("active", true)) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondary))
         }
         Box {
             IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(34.dp)) {
@@ -911,6 +931,28 @@ private fun ThreadSidebarRow(
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun ThreadActivityBadge(phase: ThreadActivityPhase, unread: Boolean) {
+    val (label, color) = when (phase) {
+        ThreadActivityPhase.RUNNING -> "运行中" to MaterialTheme.colorScheme.primary
+        ThreadActivityPhase.APPROVAL -> "待审批" to MaterialTheme.colorScheme.tertiary
+        ThreadActivityPhase.COMPLETED -> "已完成" to MaterialTheme.colorScheme.primary
+        ThreadActivityPhase.FAILED -> "失败" to MaterialTheme.colorScheme.error
+    }
+    Surface(
+        color = color.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(5.dp),
+    ) {
+        Text(
+            if (unread && phase == ThreadActivityPhase.COMPLETED) "$label · 未读" else label,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1,
+        )
     }
 }
 
@@ -1113,6 +1155,9 @@ private fun WorkspaceContent(
             onDismissNotice()
         }
     }
+    val currentSnackbar = snackbarHostState.currentSnackbarData
+    val contentFocusManager = LocalFocusManager.current
+    val contentKeyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(state.threadGoal?.objective, state.isGoalLoading, state.goalError) {
         val pending = pendingGoalObjective ?: return@LaunchedEffect
         if (!state.isGoalLoading && state.goalError == null && state.threadGoal?.objective == pending) {
@@ -1122,7 +1167,13 @@ private fun WorkspaceContent(
     }
     CompositionLocalProvider(LocalRemoteAssetUiContext provides remoteAssetUi) {
         Scaffold(
-        modifier = modifier,
+        modifier = modifier.pointerInput(currentSnackbar) {
+            detectTapGestures(onTap = {
+                currentSnackbar?.dismiss()
+                contentFocusManager.clearFocus(force = true)
+                contentKeyboardController?.hide()
+            })
+        },
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -1879,6 +1930,9 @@ private fun Conversation(
     }
     var pendingHistoryAnchor by remember(conversationKey) { mutableStateOf<HistoryScrollAnchor?>(null) }
     var programmaticScroll by remember(conversationKey) { mutableStateOf(false) }
+    var handledScrollRequestId by rememberSaveable(conversationKey) {
+        mutableStateOf(state.conversationScrollRequestId)
+    }
     val historyHeaderVisible = state.hasOlderHistory ||
         state.isOlderHistoryLoading ||
         state.olderHistoryError != null
@@ -2083,6 +2137,33 @@ private fun Conversation(
         programmaticScroll = true
         try {
             listState.scrollToAbsoluteBottom(leadingItems + presentationTimeline.size + workingItems)
+        } finally {
+            programmaticScroll = false
+        }
+    }
+    LaunchedEffect(
+        state.conversationScrollRequestId,
+        presentationTimeline.lastOrNull()?.item?.id,
+    ) {
+        val requestId = state.conversationScrollRequestId
+        if (requestId <= handledScrollRequestId || presentationTimeline.isEmpty()) {
+            return@LaunchedEffect
+        }
+        val leadingItems = if (historyHeaderVisible) 1 else 0
+        val workingItems = if (
+            state.isTurnRunning &&
+            presentationTimeline.lastOrNull()?.item?.kind != TimelineKind.AGENT
+        ) {
+            1
+        } else {
+            0
+        }
+        programmaticScroll = true
+        try {
+            listState.scrollToAbsoluteBottom(leadingItems + presentationTimeline.size + workingItems)
+            onFollowLatestChange(true)
+            onConversationPositioned()
+            handledScrollRequestId = requestId
         } finally {
             programmaticScroll = false
         }
@@ -6180,6 +6261,13 @@ private fun ApprovalDialog(
                         SelectionContainer {
                             Text(approval.detail, Modifier.fillMaxWidth().padding(10.dp), style = MonoText)
                         }
+                    }
+                    if (approval.kind == ApprovalKind.COMMAND || approval.kind == ApprovalKind.FILE_CHANGE) {
+                        Text(
+                            "选择“本会话内允许”后，本会话后续同类请求会自动批准。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

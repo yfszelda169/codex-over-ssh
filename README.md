@@ -6,7 +6,7 @@
 
 [中文](README.md) | [English](README.en.md)
 
-> 当前版本：`0.5.2`
+> 当前版本：`0.5.8`
 
 [![Android CI](https://github.com/yfszelda169/codex-andriod-over-ssh/actions/workflows/android.yml/badge.svg)](https://github.com/yfszelda169/codex-andriod-over-ssh/actions/workflows/android.yml)
 [![GitHub release](https://img.shields.io/github/v/release/yfszelda169/codex-andriod-over-ssh)](https://github.com/yfszelda169/codex-andriod-over-ssh/releases)
@@ -102,6 +102,8 @@ codex app-server proxy --help
 
 如果电脑上启用了官方 app-server daemon，手机锁屏、断网或 SSH 断开后，任务仍会在电脑上继续。App 会自动通过 `codex app-server proxy` 重连，不需要 `nc` 或额外 bridge。
 
+启用 daemon 时，App 进入后台 15 秒后会释放当前会话订阅，但不会中断远端任务。回到前台或在另一台设备打开同一会话时，App 会重新 `thread/resume` 并同步运行状态，用于 Pad 和手机之间的交接。
+
 macOS/Linux 上启用：
 
 ```bash
@@ -131,6 +133,10 @@ test -S "$HOME/.codex/app-server-control/app-server-control.sock" && echo ready
 - 交互式终端、MCP 状态与 OAuth、Skills 启停、插件安装管理
 - Changes、逐文件 diff、行内评论、暂存、提交、撤销和基线分支审查
 - 任务完成/审批通知，点击直达对应会话
+- 多会话并行：前台任务继续操作，最多保留 3 个后台任务；侧栏显示运行中、待审批、已完成、失败和未读状态，完成或等待审批时发送通知
+- 应用内提示条可点击任意空白区域关闭；锁屏或长时间后台恢复后会自动重载并滚动到最新消息
+- 运行中追加消息会自动等待 turn id 同步后发送；同步超时或发送失败的内容会同步落盘，App 重启或升级后仍可恢复
+- 同一会话在 Pad、手机或桌面端被更新时，当前打开的 SSH 会话会收到远端状态变化，并以前台增量同步作为兜底自动刷新时间线
 - 今日 Token 收发统计、跨重启保留
 - 主题、字号、流量节省、SSH keepalive
 - 手机抽屉布局、平板常驻侧栏和双列设置页

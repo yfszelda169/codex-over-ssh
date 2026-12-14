@@ -1,5 +1,7 @@
 package com.codex.remote.data.rpc
 
+import com.codex.remote.SessionApprovalOverrides
+import com.codex.remote.domain.ApprovalKind
 import com.codex.remote.domain.TimelineKind
 import com.codex.remote.domain.ThreadGoalStatus
 import kotlinx.serialization.json.Json
@@ -36,6 +38,62 @@ class CodexRpcParsingTest {
 
         assertEquals(JsonPrimitive("approval-0"), response["id"])
         assertEquals(true, response["id"]?.jsonPrimitive?.isString)
+    }
+
+    @Test
+    fun approvalDecisionUsesProtocolSpecificValues() {
+        val current = CodexRpcClient.approvalDecisionResult(
+            method = "item/commandExecution/requestApproval",
+            decision = "acceptForSession",
+        )
+        val legacy = CodexRpcClient.approvalDecisionResult(
+            method = "execCommandApproval",
+            decision = "acceptForSession",
+        )
+        val denied = CodexRpcClient.approvalDecisionResult(
+            method = "applyPatchApproval",
+            decision = "decline",
+        )
+
+        assertEquals(
+            "acceptForSession",
+            current.getValue("decision").jsonPrimitive.content,
+        )
+        assertEquals(
+            "approved_for_session",
+            legacy.getValue("decision").jsonPrimitive.content,
+        )
+        assertEquals(
+            "rejected by user",
+            denied.getValue("decision").jsonObject
+                .getValue("denied").jsonObject
+                .getValue("rejection").jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun sessionApprovalOverridesAreScopedToThreadAndApprovalKind() {
+        val overrides = SessionApprovalOverrides()
+
+        overrides.remember("thread-1", ApprovalKind.COMMAND)
+        assertTrue(overrides.shouldAutoApprove("thread-1", ApprovalKind.COMMAND))
+        assertTrue(!overrides.shouldAutoApprove("thread-2", ApprovalKind.COMMAND))
+        assertTrue(!overrides.shouldAutoApprove("thread-1", ApprovalKind.FILE_CHANGE))
+        assertTrue(!overrides.shouldAutoApprove("thread-1", ApprovalKind.PERMISSION))
+
+        overrides.remember("thread-1", ApprovalKind.FILE_CHANGE)
+        assertTrue(overrides.shouldAutoApprove("thread-1", ApprovalKind.FILE_CHANGE))
+
+        overrides.clear()
+        assertTrue(!overrides.shouldAutoApprove("thread-1", ApprovalKind.COMMAND))
+    }
+
+    @Test
+    fun threadUnsubscribeUsesOfficialParameterShape() {
+        val params = CodexRpcClient.threadUnsubscribeParams("thread-1")
+
+        assertEquals(setOf("threadId"), params.keys)
+        assertEquals("thread-1", params.getValue("threadId").jsonPrimitive.content)
     }
 
     @Test
