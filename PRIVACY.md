@@ -1,6 +1,6 @@
 # Privacy Policy / 隐私政策
 
-**Effective date / 生效日期：2026-12-07**
+**Effective date / 生效日期：2026-12-14**
 
 This policy applies to the Codex over SSH Android application
 (`com.codex.remote`), version `0.5.x`, and later versions that link to this
@@ -46,6 +46,8 @@ Codex 主机；开发者不接收、不出售、不租借用户的数据。
 - 终端、Git、MCP、Skills、Plugins 和会话操作所需的协议请求。
 
 开发者不运营云中转、代理或数据接收服务器，也不会主动收到上述内容。
+
+只有在你主动点击“设置 → 关于 → 检查更新”或“下载并安装”时，App 才会访问 GitHub API 和 GitHub Releases 获取版本信息与更新 APK。该请求不包含 SSH 密码、私钥、主机信息、会话内容或本地文件；下载的 APK 会在安装前校验包名、版本号和签名。
 
 如果用户点击外部链接，浏览器或对应第三方服务将按其自身隐私政策处理数据。
 Google Play、GitHub 或其他应用商店也可能依据其平台政策处理安装和诊断信息；

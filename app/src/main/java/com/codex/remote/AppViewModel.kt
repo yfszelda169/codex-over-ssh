@@ -1,8 +1,13 @@
 package com.codex.remote
 
 import android.app.Application
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.codex.remote.data.rpc.AppServerEvent
@@ -17,6 +22,9 @@ import com.codex.remote.data.store.CachedConversation
 import com.codex.remote.data.store.ConversationCacheStore
 import com.codex.remote.data.store.PendingSubmissionStore
 import com.codex.remote.data.store.TokenUsageStore
+import com.codex.remote.data.update.UpdateDownloader
+import com.codex.remote.data.update.UpdateException
+import com.codex.remote.data.update.UpdateRepository
 import com.codex.remote.domain.RemoteConfigSnapshot
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -92,23 +100,30 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.EOFException
+import java.io.IOException
 import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.nio.channels.ClosedChannelException
 import java.util.UUID
 import java.io.File
 import java.security.MessageDigest
+import javax.net.ssl.SSLException
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ConnectionStore(application)
     private val conversationCache = ConversationCacheStore(application)
     private val pendingSubmissionStore = PendingSubmissionStore(application)
     private val tokenUsageStore = TokenUsageStore(application)
+    private val updateRepository = UpdateRepository(application)
+    private val updateDownloader = UpdateDownloader(application)
     private val transportFactory = SshAppServerTransportFactory(application)
     private val notifier = RemoteNotifier(application)
     private val _state = MutableStateFlow(AppUiState())
@@ -144,9 +159,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var appInForeground = true
     private var backgroundedAtMs: Long? = null
     private var pendingNotificationThreadId: String? = null
+    private var updateCheckJob: Job? = null
+    private var updateDownloadJob: Job? = null
+    private var downloadedUpdateFile: File? = null
+    private var pendingUpdateInstall = false
+    private var pendingForegroundInstall = false
+    private var updateInstallerLaunched = false
 
     init {
         refreshTodayTokenUsage()
+        val cachedUpdate = updateRepository.cachedUpdate(BuildConfig.VERSION_NAME)
+        _state.update {
+            it.copy(
+                availableUpdate = cachedUpdate,
+                lastUpdateCheckAt = updateRepository.lastSuccessfulCheckAt(),
+            )
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val pending = runCatching { pendingSubmissionStore.load() }.getOrNull()
             if (pending != null) {
@@ -4682,6 +4710,231 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(mcpConfigError = null) }
     }
 
+    fun checkForUpdatesFromSettings() {
+        if (_state.value.availableUpdate != null) {
+            openUpdateDialog()
+            return
+        }
+        checkForUpdates()
+    }
+
+    private fun openUpdateDialog() {
+        if (_state.value.availableUpdate == null) {
+            checkForUpdates()
+            return
+        }
+        _state.update {
+            it.copy(
+                showUpdateDialog = true,
+                updateError = null,
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_state.value.isUpdateDownloading) return
+        _state.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun downloadOrInstallUpdate() {
+        val snapshot = _state.value
+        val update = snapshot.availableUpdate ?: return
+        if (snapshot.isUpdateReadyToInstall && downloadedUpdateFile?.isFile == true) {
+            installPreparedUpdate()
+            return
+        }
+        if (snapshot.isUpdateDownloading) return
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    isUpdateDownloading = true,
+                    updateDownloadProgress = 0f,
+                    isUpdateReadyToInstall = false,
+                    updateError = null,
+                    notice = null,
+                )
+            }
+            updateInstallerLaunched = false
+            runCatching {
+                updateDownloader.download(update) { progress ->
+                    _state.update { it.copy(updateDownloadProgress = progress) }
+                }
+            }.onSuccess { file ->
+                if (!isActive) return@onSuccess
+                downloadedUpdateFile = file
+                _state.update {
+                    it.copy(
+                        isUpdateDownloading = false,
+                        updateDownloadProgress = 1f,
+                        isUpdateReadyToInstall = true,
+                        updateError = null,
+                        notice = "更新包已下载，正在打开安装程序",
+                    )
+                }
+                if (appInForeground) {
+                    installPreparedUpdate()
+                } else {
+                    pendingForegroundInstall = true
+                    _state.update {
+                        it.copy(notice = "更新包已下载，返回应用后继续安装")
+                    }
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                val message = friendlyUpdateError(error)
+                _state.update {
+                    it.copy(
+                        isUpdateDownloading = false,
+                        updateDownloadProgress = null,
+                        isUpdateReadyToInstall = false,
+                        updateError = message,
+                        notice = message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+        downloadedUpdateFile = null
+        pendingForegroundInstall = false
+        updateInstallerLaunched = false
+        _state.update {
+            it.copy(
+                isUpdateDownloading = false,
+                updateDownloadProgress = null,
+                isUpdateReadyToInstall = false,
+                updateError = null,
+                notice = "已取消下载更新",
+            )
+        }
+    }
+
+    private fun checkForUpdates() {
+        if (updateCheckJob?.isActive == true) return
+        val checkedAt = System.currentTimeMillis()
+        updateCheckJob = viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    isUpdateChecking = true,
+                    updateCheckError = null,
+                )
+            }
+            runCatching {
+                updateRepository.fetchLatest(BuildConfig.VERSION_NAME)
+            }.onSuccess { update ->
+                updateRepository.saveSuccessfulCheck(checkedAt, update)
+                _state.update { state ->
+                    val changed = state.availableUpdate?.downloadUrl != update?.downloadUrl
+                    state.copy(
+                        availableUpdate = update,
+                        showUpdateDialog = update != null,
+                        isUpdateChecking = false,
+                        lastUpdateCheckAt = checkedAt,
+                        updateCheckError = null,
+                        isUpdateDownloading = if (changed) false else state.isUpdateDownloading,
+                        updateDownloadProgress = if (changed) null else state.updateDownloadProgress,
+                        isUpdateReadyToInstall = if (changed) false else state.isUpdateReadyToInstall,
+                        updateError = if (changed) null else state.updateError,
+                    )
+                }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                val message = friendlyUpdateError(error)
+                _state.update {
+                    it.copy(
+                        isUpdateChecking = false,
+                        updateCheckError = message,
+                        notice = message,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun installPreparedUpdate() {
+        val app = getApplication<Application>()
+        val file = downloadedUpdateFile?.takeIf { it.isFile } ?: return
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            pendingForegroundInstall = false
+            pendingUpdateInstall = true
+            _state.update {
+                it.copy(
+                    updateError = null,
+                    notice = "请允许 Codex over SSH 安装更新，返回后会继续安装",
+                )
+            }
+            val settings = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${app.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { app.startActivity(settings) }.onFailure { error ->
+                pendingUpdateInstall = false
+                _state.update {
+                    it.copy(updateError = friendlyUpdateError(error))
+                }
+            }
+            return
+        }
+        pendingUpdateInstall = false
+        runCatching {
+            val uri = FileProvider.getUriForFile(
+                app,
+                "${app.packageName}.files",
+                file,
+            )
+            val installer = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                clipData = ClipData.newRawUri("", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(installer)
+            updateInstallerLaunched = true
+            pendingForegroundInstall = false
+        }.onFailure { error ->
+            _state.update {
+                it.copy(updateError = friendlyUpdateError(error))
+            }
+        }
+    }
+
+    private fun resumePendingUpdateInstall() {
+        if (!pendingUpdateInstall) return
+        val app = getApplication<Application>()
+        pendingUpdateInstall = false
+        pendingForegroundInstall = false
+        if (app.packageManager.canRequestPackageInstalls()) {
+            installPreparedUpdate()
+        } else {
+            _state.update {
+                it.copy(updateError = "未授予安装更新权限，更新尚未安装")
+            }
+        }
+    }
+
+    private fun friendlyUpdateError(error: Throwable): String {
+        val chain = generateSequence(error) { it.cause }
+        return when {
+            chain.any { it is UnknownHostException } ->
+                "无法连接 GitHub，请检查网络后重试"
+            chain.any { it is SocketTimeoutException } ->
+                "连接 GitHub 超时，请稍后重试"
+            chain.any { it is SSLException } ->
+                "GitHub 安全连接失败，请检查网络代理"
+            error is UpdateException ->
+                error.message ?: "更新失败，请重试"
+            error is IOException ->
+                "下载更新失败，请检查网络后重试"
+            error is SecurityException ->
+                "没有安装更新权限，请在系统设置中允许"
+            else ->
+                "更新失败，请稍后重试"
+        }
+    }
+
     private fun markConnectionLost(error: Throwable) {
         eventJob?.cancel()
         eventJob = null
@@ -4764,6 +5017,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } ?: 0L
         backgroundedAtMs = null
         _state.value.selectedThreadId?.let(notifier::clearThread)
+        resumePendingUpdateInstall()
+        if (pendingForegroundInstall &&
+            _state.value.isUpdateReadyToInstall &&
+            !updateInstallerLaunched
+        ) {
+            pendingForegroundInstall = false
+            installPreparedUpdate()
+        }
         if (!handledInitialResume) {
             handledInitialResume = true
             return

@@ -826,7 +826,41 @@
     "电脑版实施流程": "Desktop implementation flow",
     "继续规划": "Keep planning",
     "新任务实施": "Implement in new task",
-    "实施计划": "Implement plan"
+    "实施计划": "Implement plan",
+    "检查更新": "Check for updates",
+    "从 GitHub Releases 检查最新版本": "Check for the latest version on GitHub Releases",
+    "点击查看更新内容并覆盖安装": "Tap to view release notes and install over the current version",
+    "正在检查 GitHub Releases…": "Checking GitHub Releases…",
+    "更新内容": "What's new",
+    "取消下载": "Cancel download",
+    "稍后": "Later",
+    "下载并安装": "Download and install",
+    "安装更新": "Install update",
+    "正在下载更新…": "Downloading update…",
+    "更新包已下载。确认安装后，系统会覆盖当前版本并保留数据。": "The update has been downloaded. Confirming the installation will replace the current version while keeping your data.",
+    "更新来自 GitHub Releases。若系统未授权，会先打开“安装未知应用”设置。": "Updates come from GitHub Releases. If permission is missing, Android will first open the “Install unknown apps” settings.",
+    "无法连接 GitHub，请检查网络后重试": "Unable to reach GitHub. Check your network and try again.",
+    "连接 GitHub 超时，请稍后重试": "GitHub connection timed out. Try again later.",
+    "GitHub 安全连接失败，请检查网络代理": "GitHub secure connection failed. Check your network proxy.",
+    "没有安装更新权限，请在系统设置中允许": "Install permission is missing. Allow it in system settings.",
+    "更新失败，请稍后重试": "Update failed. Try again later.",
+    "更新失败，请重试": "Update failed. Try again.",
+    "下载更新失败，请检查网络后重试": "Update download failed. Check your network and try again.",
+    "已取消下载更新": "Update download canceled",
+    "更新包已下载，正在打开安装程序": "Update downloaded. Opening installer…",
+    "更新包已下载，返回应用后继续安装": "Update downloaded. Return to the app to continue installation.",
+    "未授予安装更新权限，更新尚未安装": "Install permission was not granted. The update was not installed.",
+    "请允许 Codex over SSH 安装更新，返回后会继续安装": "Allow Codex over SSH to install updates, then return to continue.",
+    "GitHub 返回了无法识别的更新数据": "GitHub returned unrecognized update data.",
+    "无法连接 GitHub 检查更新": "Unable to connect to GitHub to check for updates.",
+    "更新包来源不是 Codex over SSH 的 GitHub Releases": "The update package is not from the Codex over SSH GitHub Releases.",
+    "更新包大小异常，已停止下载": "Unexpected update package size. Download stopped.",
+    "更新包下载不完整，请重试": "The update download is incomplete. Try again.",
+    "更新包校验失败，请重新下载": "Update verification failed. Download again.",
+    "下载内容不是有效的安装包": "The downloaded file is not a valid APK.",
+    "更新包应用标识不匹配，已阻止安装": "The update package ID does not match. Installation blocked.",
+    "更新包版本不高于当前版本，已阻止安装": "The update version is not newer than the current version. Installation blocked.",
+    "更新包签名与当前应用不一致，已阻止安装": "The update signature does not match the installed app. Installation blocked."
   },
   "templates": [
     {
@@ -1156,6 +1190,38 @@
     {
       "source": "文件不能超过 {0}",
       "translation": "Files cannot exceed {0}"
+    },
+    {
+      "source": "发现新版本 {0}",
+      "translation": "New version {0} available"
+    },
+    {
+      "source": "当前版本 {0}",
+      "translation": "Current version {0}"
+    },
+    {
+      "source": "安装包 {0}",
+      "translation": "Package size {0}"
+    },
+    {
+      "source": "正在下载 {0}%",
+      "translation": "Downloading {0}%"
+    },
+    {
+      "source": "检查失败：{0}",
+      "translation": "Check failed: {0}"
+    },
+    {
+      "source": "已是最新版本 · 上次检查 {0}",
+      "translation": "Up to date · Last checked {0}"
+    },
+    {
+      "source": "GitHub 更新服务暂时不可用（HTTP {0}）",
+      "translation": "GitHub update service is temporarily unavailable (HTTP {0})"
+    },
+    {
+      "source": "下载更新失败（HTTP {0}）",
+      "translation": "Update download failed (HTTP {0})"
     }
   ]
 }

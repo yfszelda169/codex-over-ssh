@@ -6,7 +6,7 @@ Your phone handles viewing, composing, files, and approvals. Code, credentials, 
 
 [中文](README.md) | [**English**](README.en.md)
 
-> Current version: `0.5.8`
+> Current version: `0.5.9`
 >
 > [Privacy Policy](PRIVACY.md)
 
@@ -107,6 +107,7 @@ Normal connections start `codex app-server --listen stdio://` on the host. If th
 - In-app snackbars dismiss when tapping elsewhere; lock-screen or long-background restoration reloads and scrolls to the latest message.
 - Follow-up messages sent while a turn is running wait for the turn id, and timed-out or failed messages are persisted across restarts and upgrades.
 - When another device updates the same thread, the open conversation reacts to remote state changes and falls back to a 4-second foreground incremental sync.
+- Settings → About → Check for updates: fetch new releases from GitHub Releases, verify package ID, version code, and signing certificate, then hand the APK to Android for an in-place update.
 - Phone drawer navigation, plus font scaling, themes, language, data saver, and SSH keepalive settings.
 
 ## Screenshots
@@ -157,7 +158,7 @@ Notes:
 - SSH host keys are pinned after explicit confirmation; a changed key blocks the connection.
 - There is no cloud relay; code and credentials are not sent to a third-party service.
 - The default remote policy is `workspace-write` with `on-request` approval. Full access requires an explicit opt-in.
-- The app requests network, network-state, notification, foreground data-sync, and wake-lock permissions only. It does not request broad storage access.
+- The app requests network, network-state, notification, foreground data-sync, and wake-lock permissions. It requests the “install unknown apps” permission only when you explicitly install a GitHub update, and does not request broad storage access.
 
 Use a dedicated, least-privilege remote account and prefer Tailscale, WireGuard, or a private network for SSH.
 

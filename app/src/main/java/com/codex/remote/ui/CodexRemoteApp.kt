@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.codex.remote.AppViewModel
+import com.codex.remote.BuildConfig
 import com.codex.remote.i18n.ProvideAppLanguage
 import com.codex.remote.ui.screens.ConnectionsScreen
 import com.codex.remote.ui.screens.OnboardingScreen
@@ -15,6 +16,7 @@ import com.codex.remote.ui.screens.SettingsScreen
 import com.codex.remote.ui.screens.RemoteSettingsScreen
 import com.codex.remote.ui.screens.StartupFailureScreen
 import com.codex.remote.ui.screens.StartupSplashScreen
+import com.codex.remote.ui.screens.UpdateDialog
 import com.codex.remote.ui.screens.WorkspaceScreen
 import com.codex.remote.ui.theme.CodexRemoteTheme
 import com.codex.remote.ui.theme.ProvideFontScale
@@ -101,6 +103,7 @@ fun CodexRemoteApp(viewModel: AppViewModel) {
                 onChooseRoot = viewModel::chooseRootDirectory,
                 onCloseRootPicker = viewModel::closeRootPicker,
                 onOpenRemoteSettings = viewModel::openRemoteSettings,
+                onCheckUpdate = viewModel::checkForUpdatesFromSettings,
                 onSaveFontSettings = viewModel::saveFontSettings,
                 onSetThemeMode = viewModel::setThemeMode,
                 onSetDataSaverMode = viewModel::setDataSaverMode,
@@ -190,6 +193,21 @@ fun CodexRemoteApp(viewModel: AppViewModel) {
             onDiscardPendingSubmission = viewModel::discardPendingComposerSubmission,
         )
             }
+            }
+            if (state.showUpdateDialog) {
+                state.availableUpdate?.let { update ->
+                    UpdateDialog(
+                        update = update,
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        downloading = state.isUpdateDownloading,
+                        progress = state.updateDownloadProgress,
+                        readyToInstall = state.isUpdateReadyToInstall,
+                        error = state.updateError,
+                        onDismiss = viewModel::dismissUpdateDialog,
+                        onDownloadOrInstall = viewModel::downloadOrInstallUpdate,
+                        onCancelDownload = viewModel::cancelUpdateDownload,
+                    )
+                }
             }
         }
     }

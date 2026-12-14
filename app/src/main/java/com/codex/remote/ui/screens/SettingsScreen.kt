@@ -35,9 +35,11 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,6 +84,8 @@ import com.codex.remote.ui.theme.CodexSpacing
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -96,6 +100,7 @@ fun SettingsScreen(
     onChooseRoot: (String) -> Unit,
     onCloseRootPicker: () -> Unit,
     onOpenRemoteSettings: () -> Unit,
+    onCheckUpdate: () -> Unit = {},
     onSaveFontSettings: (AppFontSettings) -> Unit,
     onSetThemeMode: (AppThemeMode) -> Unit,
     onSetDataSaverMode: (DataSaverMode) -> Unit,
@@ -267,6 +272,26 @@ fun SettingsScreen(
                     )
                     SettingsDivider()
                     SettingsRow(
+                        icon = {
+                            if (state.isUpdateChecking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Outlined.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        },
+                        title = state.availableUpdate?.let { "发现新版本 ${it.versionName}" } ?: "检查更新",
+                        subtitle = updateSummary(state),
+                        onClick = onCheckUpdate,
+                    )
+                    SettingsDivider()
+                    SettingsRow(
                         icon = { Spacer(Modifier.width(22.dp)) },
                         title = "远端 Codex",
                         subtitle = state.remoteServer?.let { server ->
@@ -395,6 +420,17 @@ private fun appLanguageLabel(
     } else {
         language.endonym
     }
+
+private fun updateSummary(state: AppUiState): String = when {
+    state.availableUpdate != null -> "点击查看更新内容并覆盖安装"
+    state.isUpdateChecking -> "正在检查 GitHub Releases…"
+    !state.updateCheckError.isNullOrBlank() -> "检查失败：${state.updateCheckError}"
+    state.lastUpdateCheckAt > 0 ->
+        "已是最新版本 · 上次检查 ${
+            SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(Date(state.lastUpdateCheckAt))
+        }"
+    else -> "从 GitHub Releases 检查最新版本"
+}
 
 private fun themeSummary(mode: AppThemeMode): String = when (mode) {
     AppThemeMode.SYSTEM -> "跟随系统 · 自动切换浅色和深色"

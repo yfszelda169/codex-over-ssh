@@ -704,6 +704,15 @@ data class AppUiState(
     val editingConnection: SavedConnection? = null,
     val isBusy: Boolean = false,
     val notice: String? = null,
+    val availableUpdate: AppUpdateInfo? = null,
+    val showUpdateDialog: Boolean = false,
+    val isUpdateChecking: Boolean = false,
+    val lastUpdateCheckAt: Long = 0,
+    val updateCheckError: String? = null,
+    val isUpdateDownloading: Boolean = false,
+    val updateDownloadProgress: Float? = null,
+    val isUpdateReadyToInstall: Boolean = false,
+    val updateError: String? = null,
 )
 
 val AppUiState.hasActiveThreadRuns: Boolean
