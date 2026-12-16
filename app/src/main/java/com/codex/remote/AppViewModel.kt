@@ -47,6 +47,7 @@ import com.codex.remote.domain.ComposerMention
 import com.codex.remote.domain.ComposerMentionKind
 import com.codex.remote.domain.ComposerImageAttachment
 import com.codex.remote.domain.ComposerFileAttachment
+import com.codex.remote.domain.ComposerEditRequest
 import com.codex.remote.domain.FailedComposerSubmission
 import com.codex.remote.domain.InboundComposerShare
 import com.codex.remote.domain.PermissionMode
@@ -1784,7 +1785,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (startedTurnId != null) {
                     _state.update { state ->
                         if (state.selectedThreadId == threadId) {
+                            val timeline = state.timeline.map { item ->
+                                if (
+                                    item.kind == TimelineKind.USER &&
+                                    item.turnId == null &&
+                                    (item.id == localItemId || item.id == activeTurnUserItemId)
+                                ) {
+                                    item.copy(turnId = startedTurnId)
+                                } else {
+                                    item
+                                }
+                            }
                             state.copy(
+                                timeline = timeline,
                                 activeTurnId = startedTurnId,
                                 isTurnRunning = true,
                                 reviewThreadId = null,
@@ -1990,6 +2003,91 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearFailedComposerSubmission() = _state.update {
         it.copy(failedComposerSubmission = null)
+    }
+
+    fun editUserMessage(item: TimelineItem) {
+        val client = rpc
+        val snapshot = _state.value
+        val threadId = snapshot.selectedThreadId
+        if (client == null || threadId == null) {
+            _state.update { it.copy(notice = "当前未连接，无法编辑已发送消息") }
+            return
+        }
+        if (item.kind != TimelineKind.USER) return
+        if (snapshot.isTurnRunning) {
+            _state.update { it.copy(notice = "请先停止当前任务，再编辑消息") }
+            return
+        }
+        if (snapshot.timelineThreadId != threadId) {
+            _state.update { it.copy(notice = "会话仍在加载，请稍后再编辑消息") }
+            return
+        }
+        val turnId = item.turnId?.takeIf(String::isNotBlank)
+        if (turnId == null) {
+            _state.update { it.copy(notice = "这条消息缺少轮次信息，暂时无法编辑") }
+            return
+        }
+        val itemIndex = snapshot.timeline.indexOfFirst { it.id == item.id }
+        if (itemIndex < 0) return
+        val userMessagesInTurn = snapshot.timeline.count { candidate ->
+            candidate.kind == TimelineKind.USER && candidate.turnId == turnId
+        }
+        if (userMessagesInTurn > 1) {
+            _state.update { it.copy(notice = "追加消息暂不支持单独编辑") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isBusy = true, notice = "正在恢复到这条消息…") }
+            runCatching {
+                retryThreadWriterLock(threadId) {
+                    client.revertThread(threadId = threadId, beforeTurnId = turnId)
+                }
+            }.onSuccess {
+                _state.update { state ->
+                    if (state.selectedThreadId != threadId) return@update state
+                    val timeline = state.timeline.takeWhile { current -> current.id != item.id }
+                    state.copy(
+                        timeline = timeline,
+                        timelineThreadId = threadId,
+                        isBusy = false,
+                        isTurnRunning = false,
+                        activeTurnId = null,
+                        reviewThreadId = null,
+                        pendingApproval = null,
+                        pendingApprovalThreadId = null,
+                        notice = "已恢复到这条消息，可修改后重新发送；文件变更不会回滚",
+                        composerEditRequest = ComposerEditRequest(
+                            id = "edit-${UUID.randomUUID()}",
+                            threadId = threadId,
+                            text = item.body,
+                            images = item.images,
+                        ),
+                    )
+                }
+                lastCachedTimeline = null
+                runCatching { persistCurrentConversation() }
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                val message = error.message.orEmpty()
+                val unsupported = error.isUnsupportedRpcMethod("thread/revert") ||
+                    message.contains("thread/revert only supports paginated", ignoreCase = true) ||
+                    message.contains("ephemeral threads do not support thread/revert", ignoreCase = true)
+                if (unsupported) {
+                    _state.update {
+                        it.copy(
+                            isBusy = false,
+                            notice = "当前 Codex 版本或会话不支持编辑已发送消息，请更新 Codex 后重试",
+                        )
+                    }
+                } else {
+                    showError(error)
+                }
+            }
+        }
+    }
+
+    fun clearComposerEditRequest() = _state.update { state ->
+        if (state.composerEditRequest == null) state else state.copy(composerEditRequest = null)
     }
 
     fun discardPendingComposerSubmission() {
@@ -3613,7 +3711,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         val completedUserItemId = activeTurnUserItemId
                         _state.update { state ->
                             val timeline = if (event.running) {
-                                state.timeline
+                                if (event.turnId != null && activeTurnUserItemId != null) {
+                                    state.timeline.map { item ->
+                                        if (item.id == activeTurnUserItemId && item.turnId == null) {
+                                            item.copy(turnId = event.turnId)
+                                        } else {
+                                            item
+                                        }
+                                    }
+                                } else {
+                                    state.timeline
+                                }
                             } else {
                                 state.timeline
                                     .map { item ->
@@ -4247,17 +4355,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun upsertItem(threadId: String?, item: TimelineItem) = _state.update { state ->
         if (!state.acceptsThreadEvent(threadId)) return@update state
-        val index = state.timeline.indexOfFirst { it.id == item.id }
-        val localUserIndex = if (item.kind == TimelineKind.USER) {
-            state.timeline.indexOfLast { it.id.startsWith("local-") && it.kind == TimelineKind.USER && it.body == item.body }
+        val incoming = if (item.turnId == null && state.isTurnRunning && !state.activeTurnId.isNullOrBlank()) {
+            item.copy(turnId = state.activeTurnId)
+        } else {
+            item
+        }
+        val index = state.timeline.indexOfFirst { it.id == incoming.id }
+        val localUserIndex = if (incoming.kind == TimelineKind.USER) {
+            state.timeline.indexOfLast { it.id.startsWith("local-") && it.kind == TimelineKind.USER && it.body == incoming.body }
         } else -1
         val previous = when {
             index >= 0 -> state.timeline[index]
             localUserIndex >= 0 -> state.timeline[localUserIndex]
             else -> null
         }
-        val merged = if (item.kind == TimelineKind.USER && previous != null) {
-            var next = item
+        val merged = if (incoming.kind == TimelineKind.USER && previous != null) {
+            var next = incoming
+            if (next.turnId == null && previous.turnId != null) {
+                next = next.copy(turnId = previous.turnId)
+            }
             if (previous.durationMs != null) {
                 next = next.copy(durationMs = previous.durationMs)
             }
@@ -4266,9 +4382,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             next
         } else {
-            item
+            incoming
         }
-        if (item.kind == TimelineKind.USER && previous != null && activeTurnUserItemId == previous.id) {
+        if (incoming.kind == TimelineKind.USER && previous != null && activeTurnUserItemId == previous.id) {
             activeTurnUserItemId = merged.id
         }
         if (index < 0 && localUserIndex >= 0) {
@@ -4281,7 +4397,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!state.acceptsThreadEvent(threadId)) return@update state
         val index = state.timeline.indexOfFirst { it.id == id }
         if (index < 0) {
-            state.copy(timeline = state.timeline + TimelineItem(id, kind, body = delta, status = "inProgress"))
+            state.copy(
+                timeline = state.timeline + TimelineItem(
+                    id = id,
+                    kind = kind,
+                    body = delta,
+                    status = "inProgress",
+                    turnId = state.activeTurnId.takeIf { state.isTurnRunning },
+                ),
+            )
         } else {
             state.copy(timeline = state.timeline.toMutableList().also { items ->
                 val current = items[index]

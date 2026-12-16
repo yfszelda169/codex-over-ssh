@@ -682,9 +682,7 @@ class CodexRpcClient(
         return ForkedRemoteThread(
             thread = thread,
             session = RemoteThreadSession(
-                timeline = turns
-                    .flatMap { it.asObject()?.array("items").orEmpty() }
-                    .mapNotNull(::parseTimelineItem),
+                timeline = parseTurnsTimeline(turns, descending = false),
                 model = result.string("model") ?: model,
                 reasoningEffort = result.string("reasoningEffort"),
                 serviceTier = result.string("serviceTier") ?: serviceTier,
@@ -695,6 +693,10 @@ class CodexRpcClient(
                 permissionProfile = result.obj("activePermissionProfile")?.string("id") ?: permissionProfile,
             ),
         )
+    }
+
+    suspend fun revertThread(threadId: String, beforeTurnId: String) {
+        request("thread/revert", threadRevertParams(threadId, beforeTurnId))
     }
 
     suspend fun startReview(
@@ -1217,7 +1219,13 @@ class CodexRpcClient(
                 val status = item.status.ifBlank {
                     if (method == "item/started") "inProgress" else "completed"
                 }
-                _events.emit(AppServerEvent.ItemUpsert(params.string("threadId"), item.copy(status = status)))
+                val turnId = params.string("turnId") ?: item.turnId
+                _events.emit(
+                    AppServerEvent.ItemUpsert(
+                        params.string("threadId"),
+                        item.copy(status = status, turnId = turnId),
+                    ),
+                )
             }
             "item/agentMessage/delta" -> _events.emit(
                 AppServerEvent.AgentDelta(
@@ -1525,8 +1533,14 @@ class CodexRpcClient(
             turns: List<JsonElement>,
             descending: Boolean = true,
         ): List<TimelineItem> = (if (descending) turns.asReversed() else turns)
-            .flatMap { it.asObject()?.array("items").orEmpty() }
-            .mapNotNull(::parseTimelineItem)
+            .flatMap { turnElement ->
+                val turn = turnElement.asObject() ?: return@flatMap emptyList()
+                val turnId = turn.string("id")
+                turn.array("items").mapNotNull { itemElement ->
+                    val item = parseTimelineItem(itemElement) ?: return@mapNotNull null
+                    if (item.turnId == null && !turnId.isNullOrBlank()) item.copy(turnId = turnId) else item
+                }
+            }
 
         internal fun checkedNextHistoryCursor(
             returnedCursor: String?,
@@ -1647,6 +1661,12 @@ class CodexRpcClient(
             else put("permissions", permissionProfile)
             put("ephemeral", false)
         }
+
+        internal fun threadRevertParams(threadId: String, beforeTurnId: String): JsonObject =
+            buildJsonObject {
+                put("threadId", threadId)
+                put("beforeTurnId", beforeTurnId)
+            }
 
         internal fun reviewStartParams(
             threadId: String,

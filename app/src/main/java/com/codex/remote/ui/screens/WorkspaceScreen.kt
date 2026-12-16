@@ -85,6 +85,7 @@ import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -140,6 +141,7 @@ import com.codex.remote.i18n.Text
 import com.codex.remote.i18n.LocalLanguageTranslator
 import com.codex.remote.i18n.AppLanguageRuntime
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -156,6 +158,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -348,6 +352,8 @@ fun WorkspaceScreen(
     onCommitChanges: (String) -> Unit = {},
     onInboundShareConsumed: (String) -> Unit = {},
     onDiscardPendingSubmission: () -> Unit = {},
+    onEditUserMessage: (TimelineItem) -> Unit = {},
+    onComposerEditHandled: () -> Unit = {},
 ) {
     val drawerState = androidx.compose.material3.rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -428,6 +434,8 @@ fun WorkspaceScreen(
                     onCommitChanges = onCommitChanges,
                     onInboundShareConsumed = onInboundShareConsumed,
                     onDiscardPendingSubmission = onDiscardPendingSubmission,
+                    onEditUserMessage = onEditUserMessage,
+                    onComposerEditHandled = onComposerEditHandled,
                     onComposerSubmissionRestored = onComposerSubmissionRestored,
                     onReconnect = onReconnect,
                     onStop = onStop,
@@ -540,6 +548,8 @@ fun WorkspaceScreen(
                     onCommitChanges = onCommitChanges,
                     onInboundShareConsumed = onInboundShareConsumed,
                     onDiscardPendingSubmission = onDiscardPendingSubmission,
+                    onEditUserMessage = onEditUserMessage,
+                    onComposerEditHandled = onComposerEditHandled,
                     onComposerSubmissionRestored = onComposerSubmissionRestored,
                     onReconnect = onReconnect,
                     onStop = onStop,
@@ -1063,6 +1073,8 @@ private fun WorkspaceContent(
     onCommitChanges: (String) -> Unit,
     onInboundShareConsumed: (String) -> Unit,
     onDiscardPendingSubmission: () -> Unit,
+    onEditUserMessage: (TimelineItem) -> Unit,
+    onComposerEditHandled: () -> Unit,
     onComposerSubmissionRestored: () -> Unit,
     onReconnect: () -> Unit,
     onStop: () -> Unit,
@@ -1252,6 +1264,7 @@ private fun WorkspaceContent(
                     hasPositionedConversation = hasPositionedConversation,
                     onConversationPositioned = { hasPositionedConversation = true },
                     onLoadOlderHistory = onLoadOlderHistory,
+                    onEditUserMessage = onEditUserMessage,
                     message = state.connectionMessage.ifBlank { "正在重新连接…" },
                     actionLabel = "重新连接",
                     onAction = onReconnect,
@@ -1273,6 +1286,7 @@ private fun WorkspaceContent(
                     hasPositionedConversation = hasPositionedConversation,
                     onConversationPositioned = { hasPositionedConversation = true },
                     onLoadOlderHistory = onLoadOlderHistory,
+                    onEditUserMessage = onEditUserMessage,
                     message = "连接失败，正在显示本地缓存",
                     actionLabel = "重新连接",
                     onAction = onReconnect,
@@ -1318,6 +1332,7 @@ private fun WorkspaceContent(
                                 onConversationPositioned = { hasPositionedConversation = true },
                                 modifier = Modifier.fillMaxWidth().weight(1f),
                                 onLoadOlderHistory = onLoadOlderHistory,
+                                onEditUserMessage = onEditUserMessage,
                             )
                         }
                     }
@@ -1333,6 +1348,7 @@ private fun WorkspaceContent(
                                 onInboundShareConsumed = onInboundShareConsumed,
                                 onDiscardPendingSubmission = onDiscardPendingSubmission,
                                 onComposerSubmissionRestored = onComposerSubmissionRestored,
+                                onComposerEditHandled = onComposerEditHandled,
                                 onStop = onStop,
                                 onCompactThread = onCompactThread,
                                 onForkThread = onForkThread,
@@ -1385,6 +1401,7 @@ private fun WorkspaceContent(
                     hasPositionedConversation = hasPositionedConversation,
                     onConversationPositioned = { hasPositionedConversation = true },
                     onLoadOlderHistory = onLoadOlderHistory,
+                    onEditUserMessage = onEditUserMessage,
                     message = "连接已断开，正在显示本地缓存",
                     actionLabel = "重新连接",
                     onAction = onReconnect,
@@ -1515,6 +1532,7 @@ private fun CachedConversationState(
     hasPositionedConversation: Boolean,
     onConversationPositioned: () -> Unit,
     onLoadOlderHistory: () -> Unit,
+    onEditUserMessage: (TimelineItem) -> Unit = {},
     message: String,
     actionLabel: String,
     onAction: () -> Unit,
@@ -1554,6 +1572,7 @@ private fun CachedConversationState(
                     onConversationPositioned = onConversationPositioned,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     onLoadOlderHistory = onLoadOlderHistory,
+                    onEditUserMessage = onEditUserMessage,
                 )
             }
         }
@@ -1966,6 +1985,7 @@ private fun Conversation(
     onConversationPositioned: () -> Unit,
     modifier: Modifier,
     onLoadOlderHistory: () -> Unit,
+    onEditUserMessage: (TimelineItem) -> Unit = {},
 ) {
     val conversationKey = state.selectedThreadId ?: "project:${state.selectedProjectPath.orEmpty()}"
     val scrollScope = rememberCoroutineScope()
@@ -2257,7 +2277,11 @@ private fun Conversation(
                             Modifier.fillMaxWidth().widthIn(max = 820.dp),
                         )
                     } else {
-                        TimelineRow(presentation.item, Modifier.fillMaxWidth().widthIn(max = 820.dp))
+                        TimelineRow(
+                            presentation.item,
+                            Modifier.fillMaxWidth().widthIn(max = 820.dp),
+                            onEditUserMessage = onEditUserMessage,
+                        )
                     }
                 }
             }
@@ -2393,55 +2417,107 @@ private fun TurnProcessSummary(
 }
 
 @Composable
-private fun TimelineRow(item: TimelineItem, modifier: Modifier) {
+private fun TimelineRow(
+    item: TimelineItem,
+    modifier: Modifier,
+    onEditUserMessage: (TimelineItem) -> Unit = {},
+) {
+    val translator = LocalLanguageTranslator.current
     when (item.kind) {
         TimelineKind.USER -> {
             val userMessageColors = LocalUserMessageColors.current
-            Row(modifier, horizontalArrangement = Arrangement.End) {
-                Surface(
-                    modifier = Modifier.widthIn(max = 620.dp),
-                    color = userMessageColors.container,
-                    contentColor = userMessageColors.content,
-                    shape = RoundedCornerShape(CodexRadius.card),
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                        if (item.images.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item.images.forEach { attachment ->
-                                    TimelineImageAttachmentView(attachment)
+            val clipboard = LocalClipboardManager.current
+            val context = LocalContext.current
+            Column(modifier = modifier, horizontalAlignment = Alignment.End) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Surface(
+                        modifier = Modifier.widthIn(max = 620.dp),
+                        color = userMessageColors.container,
+                        contentColor = userMessageColors.content,
+                        shape = RoundedCornerShape(CodexRadius.card),
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                            if (item.images.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    item.images.forEach { attachment ->
+                                        TimelineImageAttachmentView(attachment)
+                                    }
+                                }
+                            }
+                            if (item.body.isNotBlank()) {
+                                if (item.images.isNotEmpty()) Spacer(Modifier.height(9.dp))
+                                SelectionContainer {
+                                    Text(
+                                        item.body,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = userMessageColors.content,
+                                    )
+                                }
+                            }
+                            if (item.isGoal) {
+                                Spacer(Modifier.height(7.dp))
+                                Row(
+                                    modifier = Modifier.testTag("timeline-goal-${item.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Flag,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                        tint = userMessageColors.content.copy(alpha = 0.72f),
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        "作为目标发送",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = userMessageColors.content.copy(alpha = 0.72f),
+                                    )
                                 }
                             }
                         }
-                        if (item.body.isNotBlank()) {
-                            if (item.images.isNotEmpty()) Spacer(Modifier.height(9.dp))
-                            SelectionContainer {
-                                Text(
-                                    item.body,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = userMessageColors.content,
-                                )
-                            }
-                        }
-                        if (item.isGoal) {
-                            Spacer(Modifier.height(7.dp))
-                            Row(
-                                modifier = Modifier.testTag("timeline-goal-${item.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Outlined.Flag,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = userMessageColors.content.copy(alpha = 0.72f),
-                                )
-                                Spacer(Modifier.width(5.dp))
-                                Text(
-                                    "作为目标发送",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = userMessageColors.content.copy(alpha = 0.72f),
-                                )
-                            }
-                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(item.body))
+                            Toast.makeText(context, translator.translate("已复制消息"), Toast.LENGTH_SHORT).show()
+                        },
+                        enabled = item.body.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.testTag("user-message-copy-${item.id}"),
+                    ) {
+                        Icon(
+                            Icons.Outlined.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("复制消息", style = MaterialTheme.typography.labelMedium)
+                    }
+                    TextButton(
+                        onClick = { onEditUserMessage(item) },
+                        enabled = item.turnId != null,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        modifier = Modifier.testTag("user-message-edit-${item.id}"),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("编辑消息", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -3489,6 +3565,7 @@ private fun Composer(
     onInboundShareConsumed: (String) -> Unit,
     onDiscardPendingSubmission: () -> Unit,
     onComposerSubmissionRestored: () -> Unit,
+    onComposerEditHandled: () -> Unit = {},
     onStop: () -> Unit,
     onCompactThread: () -> Unit,
     onForkThread: () -> Unit,
@@ -3533,6 +3610,8 @@ private fun Composer(
     var policyMenu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val composerTranslator = LocalLanguageTranslator.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val composerFocusRequester = remember { FocusRequester() }
     val composerScope = rememberCoroutineScope()
     val uploadFileLimitBytes = state.customDataSaverSettings.normalized().uploadFileLimitMb * 1024L * 1024L
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -3589,6 +3668,22 @@ private fun Composer(
         restoredPendingSubmission = true
         attachmentError = "发送失败，内容已恢复到输入框，可以直接重试"
         onComposerSubmissionRestored()
+    }
+    LaunchedEffect(state.composerEditRequest?.id, state.selectedThreadId) {
+        val request = state.composerEditRequest ?: return@LaunchedEffect
+        if (request.threadId != state.selectedThreadId) return@LaunchedEffect
+        text = TextFieldValue(request.text, TextRange(request.text.length))
+        selectedMentions = emptyList()
+        attachments = request.images
+        fileAttachments.forEach { attachment -> runCatching { File(attachment.localPath).delete() } }
+        fileAttachments = emptyList()
+        goalModeActive = false
+        restoredPendingSubmission = false
+        attachmentError = null
+        onComposerEditHandled()
+        withFrameNanos { }
+        runCatching { composerFocusRequester.requestFocus() }
+        keyboardController?.show()
     }
     val composerMenuProperties = remember { PopupProperties(focusable = false) }
     val selectedModel = state.models.firstOrNull { it.id == state.selectedModel }
@@ -4156,7 +4251,11 @@ private fun Composer(
                                 mentionKindFilter = null
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("composer-input"),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .focusRequester(composerFocusRequester)
+                            .testTag("composer-input"),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                         minLines = 1,

@@ -7,6 +7,7 @@ import com.codex.remote.domain.ThreadGoalStatus
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -408,6 +409,25 @@ class CodexRpcParsingTest {
         assertEquals("[\"server.js\"]", written["args"]?.toString())
         assertTrue("environment_id" !in written)
         assertTrue("tool_timeout_sec" !in written)
+    }
+
+    @Test
+    fun parsesTurnIdsForUserMessagesAndBuildsRevertParams() {
+        val turns = json.parseToJsonElement(
+            """
+                [
+                  {"id":"turn-1","items":[{"type":"userMessage","id":"u1","content":[{"type":"text","text":"first"}]}]},
+                  {"id":"turn-2","items":[{"type":"userMessage","id":"u2","content":[{"type":"text","text":"second"}]}]}
+                ]
+            """.trimIndent(),
+        ).jsonArray
+
+        val timeline = CodexRpcClient.parseTurnsTimeline(turns, descending = false)
+        assertEquals(listOf("turn-1", "turn-2"), timeline.map { it.turnId })
+
+        val params = CodexRpcClient.threadRevertParams("thread-1", "turn-2")
+        assertEquals("thread-1", params["threadId"]?.jsonPrimitive?.content)
+        assertEquals("turn-2", params["beforeTurnId"]?.jsonPrimitive?.content)
     }
 
     private fun parse(source: String) = CodexRpcClient.parseTimelineItem(json.parseToJsonElement(source))
