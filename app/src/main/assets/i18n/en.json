@@ -1237,6 +1237,10 @@
     {
       "source": "下载更新失败（HTTP {0}）",
       "translation": "Update download failed (HTTP {0})"
+    },
+    {
+      "source": "当前已是最新版本（{0}）",
+      "translation": "You're on the latest version ({0})"
     }
   ]
 }

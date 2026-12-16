@@ -98,7 +98,18 @@ internal class UpdateRepository(context: Context) {
     private val preferences = context.getSharedPreferences("codex_remote_updates", Context.MODE_PRIVATE)
     private val json = Json { ignoreUnknownKeys = true }
 
+    fun shouldCheck(nowMs: Long, currentVersionName: String): Boolean =
+        preferences.getString(KEY_LAST_CHECKED_VERSION, null) != currentVersionName ||
+            nowMs - preferences.getLong(KEY_LAST_ATTEMPT_AT, 0L) >= CHECK_INTERVAL_MS
+
     fun lastSuccessfulCheckAt(): Long = preferences.getLong(KEY_LAST_SUCCESS_AT, 0L)
+
+    fun markAttempt(nowMs: Long, currentVersionName: String) {
+        preferences.edit()
+            .putLong(KEY_LAST_ATTEMPT_AT, nowMs)
+            .putString(KEY_LAST_CHECKED_VERSION, currentVersionName)
+            .apply()
+    }
 
     fun cachedUpdate(currentVersionName: String): AppUpdateInfo? {
         val cached = preferences.getString(KEY_UPDATE_JSON, null)
@@ -116,9 +127,11 @@ internal class UpdateRepository(context: Context) {
         return cached
     }
 
-    fun saveSuccessfulCheck(nowMs: Long, update: AppUpdateInfo?) {
+    fun saveSuccessfulCheck(nowMs: Long, currentVersionName: String, update: AppUpdateInfo?) {
         val editor = preferences.edit()
             .putLong(KEY_LAST_SUCCESS_AT, nowMs)
+            .putLong(KEY_LAST_ATTEMPT_AT, nowMs)
+            .putString(KEY_LAST_CHECKED_VERSION, currentVersionName)
         if (update == null) {
             editor.remove(KEY_UPDATE_JSON)
         } else {
@@ -161,7 +174,10 @@ internal class UpdateRepository(context: Context) {
 
     private companion object {
         const val KEY_LAST_SUCCESS_AT = "last_success_at"
+        const val KEY_LAST_ATTEMPT_AT = "last_attempt_at"
+        const val KEY_LAST_CHECKED_VERSION = "last_checked_version"
         const val KEY_UPDATE_JSON = "available_update"
+        const val CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         const val RELEASES_URL =
             "https://api.github.com/repos/yfszelda169/codex-over-ssh/releases?per_page=30"
     }

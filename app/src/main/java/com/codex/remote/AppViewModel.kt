@@ -176,6 +176,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 lastUpdateCheckAt = updateRepository.lastSuccessfulCheckAt(),
             )
         }
+        checkForUpdates(manual = false)
         viewModelScope.launch(Dispatchers.IO) {
             val pending = runCatching { pendingSubmissionStore.load() }.getOrNull()
             if (pending != null) {
@@ -4845,16 +4846,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForUpdatesFromSettings() {
-        if (_state.value.availableUpdate != null) {
-            openUpdateDialog()
-            return
-        }
-        checkForUpdates()
+        checkForUpdates(manual = true)
     }
 
     private fun openUpdateDialog() {
         if (_state.value.availableUpdate == null) {
-            checkForUpdates()
+            checkForUpdates(manual = true)
             return
         }
         _state.update {
@@ -4947,43 +4944,54 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun checkForUpdates() {
+    private fun checkForUpdates(manual: Boolean) {
         if (updateCheckJob?.isActive == true) return
-        val checkedAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        if (!manual && !updateRepository.shouldCheck(now, BuildConfig.VERSION_NAME)) return
         updateCheckJob = viewModelScope.launch {
-            _state.update {
-                it.copy(
-                    isUpdateChecking = true,
-                    updateCheckError = null,
-                )
+            updateRepository.markAttempt(now, BuildConfig.VERSION_NAME)
+            if (manual) {
+                _state.update {
+                    it.copy(
+                        isUpdateChecking = true,
+                        updateCheckError = null,
+                    )
+                }
             }
             runCatching {
                 updateRepository.fetchLatest(BuildConfig.VERSION_NAME)
             }.onSuccess { update ->
-                updateRepository.saveSuccessfulCheck(checkedAt, update)
+                updateRepository.saveSuccessfulCheck(now, BuildConfig.VERSION_NAME, update)
                 _state.update { state ->
                     val changed = state.availableUpdate?.downloadUrl != update?.downloadUrl
                     state.copy(
                         availableUpdate = update,
-                        showUpdateDialog = update != null,
+                        showUpdateDialog = if (manual && update != null) true else state.showUpdateDialog,
                         isUpdateChecking = false,
-                        lastUpdateCheckAt = checkedAt,
+                        lastUpdateCheckAt = now,
                         updateCheckError = null,
                         isUpdateDownloading = if (changed) false else state.isUpdateDownloading,
                         updateDownloadProgress = if (changed) null else state.updateDownloadProgress,
                         isUpdateReadyToInstall = if (changed) false else state.isUpdateReadyToInstall,
                         updateError = if (changed) null else state.updateError,
+                        notice = if (manual && update == null) {
+                            "当前已是最新版本（${BuildConfig.VERSION_NAME}）"
+                        } else {
+                            state.notice
+                        },
                     )
                 }
             }.onFailure { error ->
                 if (error is CancellationException) throw error
                 val message = friendlyUpdateError(error)
-                _state.update {
-                    it.copy(
-                        isUpdateChecking = false,
-                        updateCheckError = message,
-                        notice = message,
-                    )
+                if (manual) {
+                    _state.update {
+                        it.copy(
+                            isUpdateChecking = false,
+                            updateCheckError = message,
+                            notice = message,
+                        )
+                    }
                 }
             }
         }
@@ -5151,6 +5159,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } ?: 0L
         backgroundedAtMs = null
         _state.value.selectedThreadId?.let(notifier::clearThread)
+        checkForUpdates(manual = false)
         resumePendingUpdateInstall()
         if (pendingForegroundInstall &&
             _state.value.isUpdateReadyToInstall &&
