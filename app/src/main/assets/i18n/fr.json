@@ -1,6 +1,10 @@
 {
   "locale": "fr",
   "strings": {
+    "思考中": "Réflexion",
+    "显示思考过程": "Afficher le processus de réflexion",
+    "显示思考过程和运行的命令": "Afficher le processus de réflexion et les commandes",
+    "仅显示“思考中”，思考过程和命令折叠": "Afficher uniquement « Réflexion » ; replier le processus de réflexion et les commandes",
     "取消": "Annuler",
     "关闭": "Fermer",
     "重试": "Réessayer",

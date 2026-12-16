@@ -232,6 +232,7 @@ import com.codex.remote.ui.layout.hasPermanentSidebar
 import com.codex.remote.ui.layout.responsiveLayoutMode
 import com.codex.remote.ui.layout.sidebarWidth
 import com.codex.remote.ui.theme.LocalConversationFontScale
+import com.codex.remote.ui.theme.LocalUserMessageColors
 import com.codex.remote.ui.theme.CodexRadius
 import com.codex.remote.ui.theme.CodexSpacing
 import com.codex.remote.ui.theme.MonoText
@@ -1794,6 +1795,7 @@ internal data class TimelinePresentationItem(
     val item: TimelineItem,
     val sourceItemIds: List<String>,
     val processItems: List<TimelinePresentationItem> = emptyList(),
+    val isActiveProcess: Boolean = false,
 )
 
 private data class HistoryScrollAnchor(val itemId: String, val itemOffset: Int)
@@ -1871,29 +1873,71 @@ internal fun formatTurnDuration(durationMs: Long?): String? = durationMs?.let { 
 internal fun buildConversationPresentation(
     timeline: List<TimelineItem>,
     isTurnRunning: Boolean,
+    showThinkingProcess: Boolean = false,
 ): List<TimelinePresentationItem> {
     val grouped = groupConsecutiveCommands(timeline)
     val result = mutableListOf<TimelinePresentationItem>()
     var currentUser: TimelinePresentationItem? = null
     val pending = mutableListOf<TimelinePresentationItem>()
 
+    fun processSummary(
+        process: List<TimelinePresentationItem>,
+        running: Boolean,
+        activeThinking: Boolean,
+    ): TimelinePresentationItem {
+        val duration = currentUser?.item?.durationMs
+        val anchor = currentUser?.item?.id ?: process.first().item.id
+        val title = when {
+            activeThinking -> "思考中"
+            running -> "处理过程"
+            else -> formatTurnDuration(duration)?.let { "用时 $it" } ?: "处理过程"
+        }
+        return TimelinePresentationItem(
+            item = TimelineItem(
+                id = if (activeThinking) "turn-thinking-$anchor" else "turn-summary-$anchor",
+                kind = TimelineKind.TOOL,
+                title = title,
+                status = if (running) "inProgress" else "completed",
+            ),
+            sourceItemIds = process.flatMap { it.sourceItemIds },
+            processItems = process,
+            isActiveProcess = activeThinking,
+        )
+    }
+
     fun flushTurn(running: Boolean) {
         val process = pending.filter { it.item.kind.isIntermediateProcess() }
         val finalItems = pending.filterNot { it.item.kind.isIntermediateProcess() }
-        if (process.isNotEmpty() && !running) {
-            val duration = currentUser?.item?.durationMs
-            result += TimelinePresentationItem(
-                item = TimelineItem(
-                    id = "turn-summary-${currentUser?.item?.id ?: process.first().item.id}",
-                    kind = TimelineKind.TOOL,
-                    title = formatTurnDuration(duration)?.let { "用时 $it" } ?: "处理过程",
-                    status = "completed",
-                ),
-                sourceItemIds = process.flatMap { it.sourceItemIds },
-                processItems = process,
-            )
-        } else {
+        if (!showThinkingProcess && running && finalItems.isEmpty() && process.isNotEmpty()) {
+            result += processSummary(process, running = true, activeThinking = true)
+            pending.clear()
+            return
+        }
+        if (showThinkingProcess && running) {
             result += process
+            result += finalItems
+            pending.clear()
+            return
+        }
+        if (!showThinkingProcess && running && finalItems.isNotEmpty()) {
+            val snapshot = pending.toList()
+            val lastOutputIndex = snapshot.indexOfLast { !it.item.kind.isIntermediateProcess() }
+            val prefix = snapshot.subList(0, lastOutputIndex + 1)
+            val trailing = snapshot.subList(lastOutputIndex + 1, snapshot.size)
+            val prefixProcess = prefix.filter { it.item.kind.isIntermediateProcess() }
+            val prefixOutputs = prefix.filterNot { it.item.kind.isIntermediateProcess() }
+            if (prefixProcess.isNotEmpty()) {
+                result += processSummary(prefixProcess, running = true, activeThinking = false)
+            }
+            result += prefixOutputs
+            if (trailing.isNotEmpty()) {
+                result += processSummary(trailing, running = true, activeThinking = true)
+            }
+            pending.clear()
+            return
+        }
+        if (process.isNotEmpty()) {
+            result += processSummary(process, running = false, activeThinking = false)
         }
         result += finalItems
         pending.clear()
@@ -1925,9 +1969,11 @@ private fun Conversation(
 ) {
     val conversationKey = state.selectedThreadId ?: "project:${state.selectedProjectPath.orEmpty()}"
     val scrollScope = rememberCoroutineScope()
-    val presentationTimeline = remember(state.timeline, state.isTurnRunning) {
-        buildConversationPresentation(state.timeline, state.isTurnRunning)
+    val presentationTimeline = remember(state.timeline, state.isTurnRunning, state.showThinkingProcess) {
+        buildConversationPresentation(state.timeline, state.isTurnRunning, state.showThinkingProcess)
     }
+    val showWorkingRow = state.isTurnRunning &&
+        presentationTimeline.lastOrNull()?.let { it.item.kind != TimelineKind.AGENT && !it.isActiveProcess } == true
     var pendingHistoryAnchor by remember(conversationKey) { mutableStateOf<HistoryScrollAnchor?>(null) }
     var programmaticScroll by remember(conversationKey) { mutableStateOf(false) }
     var handledScrollRequestId by rememberSaveable(conversationKey) {
@@ -2018,7 +2064,7 @@ private fun Conversation(
     ) {
         if (hasPositionedConversation || presentationTimeline.isEmpty()) return@LaunchedEffect
         val leadingItems = if (historyHeaderVisible) 1 else 0
-        val workingItems = if (state.isTurnRunning && presentationTimeline.lastOrNull()?.item?.kind != TimelineKind.AGENT) 1 else 0
+        val workingItems = if (showWorkingRow) 1 else 0
         programmaticScroll = true
         try {
             listState.scrollToAbsoluteBottom(leadingItems + presentationTimeline.size + workingItems)
@@ -2122,6 +2168,7 @@ private fun Conversation(
         presentationTimeline.size,
         presentationTimeline.lastOrNull()?.item?.body?.length,
         state.isTurnRunning,
+        state.showThinkingProcess,
         historyHeaderVisible,
         pendingHistoryAnchor,
         followLatest,
@@ -2133,7 +2180,7 @@ private fun Conversation(
             return@LaunchedEffect
         }
         val leadingItems = if (historyHeaderVisible) 1 else 0
-        val workingItems = if (state.isTurnRunning && presentationTimeline.lastOrNull()?.item?.kind != TimelineKind.AGENT) 1 else 0
+        val workingItems = if (showWorkingRow) 1 else 0
         programmaticScroll = true
         try {
             listState.scrollToAbsoluteBottom(leadingItems + presentationTimeline.size + workingItems)
@@ -2150,14 +2197,7 @@ private fun Conversation(
             return@LaunchedEffect
         }
         val leadingItems = if (historyHeaderVisible) 1 else 0
-        val workingItems = if (
-            state.isTurnRunning &&
-            presentationTimeline.lastOrNull()?.item?.kind != TimelineKind.AGENT
-        ) {
-            1
-        } else {
-            0
-        }
+        val workingItems = if (showWorkingRow) 1 else 0
         programmaticScroll = true
         try {
             listState.scrollToAbsoluteBottom(leadingItems + presentationTimeline.size + workingItems)
@@ -2221,7 +2261,7 @@ private fun Conversation(
                     }
                 }
             }
-            if (state.isTurnRunning && presentationTimeline.lastOrNull()?.item?.kind != TimelineKind.AGENT) {
+            if (showWorkingRow) {
                 item(key = WORKING_ITEM_KEY) {
                     Row(
                         modifier = Modifier.fillMaxWidth().widthIn(max = 820.dp).padding(vertical = 4.dp),
@@ -2229,7 +2269,11 @@ private fun Conversation(
                     ) {
                         CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(9.dp))
-        Text("运行中", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            if (state.showThinkingProcess) "运行中" else "思考中",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -2297,7 +2341,7 @@ private fun TurnProcessSummary(
     presentation: TimelinePresentationItem,
     modifier: Modifier,
 ) {
-    var expanded by remember(presentation.item.id) { mutableStateOf(false) }
+    var expanded by remember(presentation.item.id, presentation.item.status) { mutableStateOf(false) }
     Surface(
         modifier = modifier.animateContentSize().testTag("timeline-turn-summary-${presentation.item.id}"),
         shape = RoundedCornerShape(CodexRadius.card),
@@ -2310,12 +2354,16 @@ private fun TurnProcessSummary(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Outlined.SmartToy,
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (presentation.isActiveProcess) {
+                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(
+                        Icons.Outlined.SmartToy,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.width(9.dp))
                 Text(
                     presentation.item.title,
@@ -2347,42 +2395,52 @@ private fun TurnProcessSummary(
 @Composable
 private fun TimelineRow(item: TimelineItem, modifier: Modifier) {
     when (item.kind) {
-        TimelineKind.USER -> Row(modifier, horizontalArrangement = Arrangement.End) {
-            Surface(
-                modifier = Modifier.widthIn(max = 620.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(CodexRadius.card),
-            ) {
-                Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                    if (item.images.isNotEmpty()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item.images.forEach { attachment ->
-                                TimelineImageAttachmentView(attachment)
+        TimelineKind.USER -> {
+            val userMessageColors = LocalUserMessageColors.current
+            Row(modifier, horizontalArrangement = Arrangement.End) {
+                Surface(
+                    modifier = Modifier.widthIn(max = 620.dp),
+                    color = userMessageColors.container,
+                    contentColor = userMessageColors.content,
+                    shape = RoundedCornerShape(CodexRadius.card),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 11.dp)) {
+                        if (item.images.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item.images.forEach { attachment ->
+                                    TimelineImageAttachmentView(attachment)
+                                }
                             }
                         }
-                    }
-                    if (item.body.isNotBlank()) {
-                        if (item.images.isNotEmpty()) Spacer(Modifier.height(9.dp))
-                        SelectionContainer { Text(item.body, style = MaterialTheme.typography.bodyLarge) }
-                    }
-                    if (item.isGoal) {
-                        Spacer(Modifier.height(7.dp))
-                        Row(
-                            modifier = Modifier.testTag("timeline-goal-${item.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Outlined.Flag,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                "作为目标发送",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (item.body.isNotBlank()) {
+                            if (item.images.isNotEmpty()) Spacer(Modifier.height(9.dp))
+                            SelectionContainer {
+                                Text(
+                                    item.body,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = userMessageColors.content,
+                                )
+                            }
+                        }
+                        if (item.isGoal) {
+                            Spacer(Modifier.height(7.dp))
+                            Row(
+                                modifier = Modifier.testTag("timeline-goal-${item.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Flag,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = userMessageColors.content.copy(alpha = 0.72f),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    "作为目标发送",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = userMessageColors.content.copy(alpha = 0.72f),
+                                )
+                            }
                         }
                     }
                 }

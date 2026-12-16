@@ -248,16 +248,83 @@ val block = "${'$'}stillRaw${'$'}"
 
         assertEquals(
             listOf("user-1", "turn-summary-user-1", "answer-1", "user-2", "current-process"),
-            buildConversationPresentation(timeline, isTurnRunning = true).map { it.item.id },
+            buildConversationPresentation(
+                timeline,
+                isTurnRunning = true,
+                showThinkingProcess = true,
+            ).map { it.item.id },
         )
         assertEquals(
             listOf("user-1", "turn-summary-user-1", "answer-1", "user-2", "turn-summary-user-2"),
-            buildConversationPresentation(timeline, isTurnRunning = false).map { it.item.id },
+            buildConversationPresentation(
+                timeline,
+                isTurnRunning = false,
+                showThinkingProcess = true,
+            ).map { it.item.id },
         )
-        val completed = buildConversationPresentation(timeline, isTurnRunning = false)
+        val completed = buildConversationPresentation(
+            timeline,
+            isTurnRunning = false,
+            showThinkingProcess = true,
+        )
         assertEquals("用时 1 分 5 秒", completed[1].item.title)
         assertEquals(1, completed[1].processItems.size)
         assertEquals("处理过程", completed.last().item.title)
+    }
+
+    @Test
+    fun compactModeShowsOnlyThinkingWhileRunningAndFoldsOnConclusion() {
+        val running = listOf(
+            TimelineItem("user-1", TimelineKind.USER, body = "fix it"),
+            TimelineItem("reasoning", TimelineKind.REASONING, body = "private reasoning", status = "inProgress"),
+            TimelineItem("cmd-1", TimelineKind.COMMAND, title = "pwd", body = "/srv/app", status = "running"),
+        )
+        val thinking = buildConversationPresentation(running, isTurnRunning = true)
+
+        assertEquals(listOf("user-1", "turn-thinking-user-1"), thinking.map { it.item.id })
+        assertEquals("思考中", thinking[1].item.title)
+        assertTrue(thinking[1].isActiveProcess)
+        assertEquals(listOf("reasoning", "cmd-1"), thinking[1].processItems.map { it.item.id })
+
+        val withAnswer = running + TimelineItem("answer", TimelineKind.AGENT, body = "Done")
+        val streaming = buildConversationPresentation(withAnswer, isTurnRunning = true)
+
+        assertEquals(
+            listOf("user-1", "turn-summary-user-1", "answer"),
+            streaming.map { it.item.id },
+        )
+        assertEquals("处理过程", streaming[1].item.title)
+        assertEquals(listOf("reasoning", "cmd-1"), streaming[1].processItems.map { it.item.id })
+
+        val completed = buildConversationPresentation(
+            listOf(TimelineItem("user-1", TimelineKind.USER, body = "fix it", durationMs = 12_000)) +
+                withAnswer.drop(1),
+            isTurnRunning = false,
+        )
+        assertEquals(
+            listOf("user-1", "turn-summary-user-1", "answer"),
+            completed.map { it.item.id },
+        )
+        assertEquals("用时 12 秒", completed[1].item.title)
+        assertEquals("completed", completed[1].item.status)
+    }
+
+    @Test
+    fun compactModeShowsThinkingAgainAfterAnIntermediateAnswer() {
+        val timeline = listOf(
+            TimelineItem("user-1", TimelineKind.USER, body = "fix it"),
+            TimelineItem("answer-1", TimelineKind.AGENT, body = "I will inspect first"),
+            TimelineItem("cmd-1", TimelineKind.COMMAND, title = "git status", status = "running"),
+        )
+
+        val presentation = buildConversationPresentation(timeline, isTurnRunning = true)
+
+        assertEquals(
+            listOf("user-1", "answer-1", "turn-thinking-user-1"),
+            presentation.map { it.item.id },
+        )
+        assertEquals("思考中", presentation.last().item.title)
+        assertEquals(listOf("cmd-1"), presentation.last().processItems.map { it.item.id })
     }
 
     @Test

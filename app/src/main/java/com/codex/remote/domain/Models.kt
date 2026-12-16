@@ -693,6 +693,7 @@ data class AppUiState(
     val dataSaverMode: DataSaverMode = DataSaverMode.CELLULAR,
     val sshKeepAliveSeconds: Int = 30,
     val notificationsEnabled: Boolean = true,
+    val showThinkingProcess: Boolean = false,
     val customDataSaverSettings: CustomDataSaverSettings = CustomDataSaverSettings(),
     val isMeteredNetwork: Boolean = false,
     val pinnedThreadIds: Set<String> = emptySet(),

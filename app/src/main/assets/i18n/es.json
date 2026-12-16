@@ -1,6 +1,10 @@
 {
   "locale": "es",
   "strings": {
+    "思考中": "Pensando",
+    "显示思考过程": "Mostrar el proceso de pensamiento",
+    "显示思考过程和运行的命令": "Mostrar el proceso de pensamiento y los comandos",
+    "仅显示“思考中”，思考过程和命令折叠": "Mostrar solo «Pensando»; plegar el proceso de pensamiento y los comandos",
     "取消": "Cancelar",
     "关闭": "Cerrar",
     "重试": "Reintentar",

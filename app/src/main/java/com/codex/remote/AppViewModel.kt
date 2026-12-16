@@ -246,6 +246,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            store.showThinkingProcess.collect { enabled ->
+                _state.update { it.copy(showThinkingProcess = enabled) }
+            }
+        }
+        viewModelScope.launch {
             store.customDataSaverSettings.collect { settings ->
                 _state.update { it.copy(customDataSaverSettings = settings) }
             }
@@ -373,6 +378,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setNotificationsEnabled(enabled: Boolean) {
         _state.update { it.copy(notificationsEnabled = enabled) }
         viewModelScope.launch { store.saveNotificationsEnabled(enabled) }
+    }
+
+    fun setShowThinkingProcess(enabled: Boolean) {
+        _state.update { it.copy(showThinkingProcess = enabled) }
+        viewModelScope.launch { runCatching { store.saveShowThinkingProcess(enabled) } }
     }
 
     fun saveCustomDataSaverSettings(settings: CustomDataSaverSettings) {

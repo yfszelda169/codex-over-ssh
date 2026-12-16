@@ -1,6 +1,10 @@
 {
   "locale": "en",
   "strings": {
+    "思考中": "Thinking",
+    "显示思考过程": "Show thinking process",
+    "显示思考过程和运行的命令": "Show thinking process and commands",
+    "仅显示“思考中”，思考过程和命令折叠": "Only show “Thinking”; fold the thinking process and commands",
     "取消": "Cancel",
     "关闭": "Close",
     "重试": "Retry",

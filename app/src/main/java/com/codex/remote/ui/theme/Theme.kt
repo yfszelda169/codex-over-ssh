@@ -53,6 +53,38 @@ object CodexSpacing {
     val xxLarge = 32.dp
 }
 
+object CodexSlider {
+    val thumbWidth = 46.dp
+    val thumbHeight = 32.dp
+    val thumbCorner = 16.dp
+    val pressedThumbWidth = 62.dp
+    val pressedThumbHeight = 44.dp
+    val pressedThumbCorner = 22.dp
+    val trackHeight = 4.dp
+    val touchHeight = 64.dp
+    val indicatorWidth = 14.dp
+    val indicatorHeight = 5.dp
+    val pressedIndicatorWidth = 24.dp
+    val pressedIndicatorHeight = 8.dp
+}
+
+data class UserMessageColors(
+    val container: Color,
+    val content: Color,
+)
+
+private val LightUserMessageColors = UserMessageColors(
+    container = Color(0xFFD8D9E2),
+    content = Color(0xFF1C1C1E),
+)
+
+private val DarkUserMessageColors = UserMessageColors(
+    container = Color(0xFF26262A),
+    content = Color(0xFFF5F5F7),
+)
+
+val LocalUserMessageColors = staticCompositionLocalOf { LightUserMessageColors }
+
 @Composable
 fun ProvideFontScale(scale: Float, content: @Composable () -> Unit) {
     val density = LocalDensity.current
@@ -183,6 +215,7 @@ fun CodexRemoteTheme(
         AppThemeMode.DARK -> true
     }
     val colors = if (darkTheme) DarkColors else LightColors
+    val userMessageColors = if (darkTheme) DarkUserMessageColors else LightUserMessageColors
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
@@ -193,10 +226,12 @@ fun CodexRemoteTheme(
             }
         }
     }
-    MaterialTheme(
-        colorScheme = colors,
-        typography = CodexTypography,
-        shapes = CodexShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalUserMessageColors provides userMessageColors) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = CodexTypography,
+            shapes = CodexShapes,
+            content = content,
+        )
+    }
 }

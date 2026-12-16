@@ -318,7 +318,10 @@ class WorkspaceDeviceTest {
                 ),
             ),
         )
-        val state = mutableStateOf(baseState(timeline = runningTimeline, isTurnRunning = true))
+        val state = mutableStateOf(
+            baseState(timeline = runningTimeline, isTurnRunning = true)
+                .copy(showThinkingProcess = true),
+        )
         show(state)
 
         composeRule.onAllNodesWithTag("timeline-tool-body-reasoning").assertCountEquals(0)

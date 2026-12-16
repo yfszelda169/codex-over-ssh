@@ -1,6 +1,10 @@
 {
   "locale": "de",
   "strings": {
+    "思考中": "Denkt nach",
+    "显示思考过程": "Denkprozess anzeigen",
+    "显示思考过程和运行的命令": "Denkprozess und ausgeführte Befehle anzeigen",
+    "仅显示“思考中”，思考过程和命令折叠": "Nur „Denkt nach“ anzeigen; Denkprozess und Befehle einklappen",
     "取消": "Abbrechen",
     "关闭": "Schließen",
     "重试": "Versuchen Sie es noch einmal",

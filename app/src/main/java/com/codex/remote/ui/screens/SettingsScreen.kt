@@ -1,9 +1,17 @@
 package com.codex.remote.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,6 +43,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
@@ -48,7 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
@@ -63,6 +71,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.codex.remote.BuildConfig
 import com.codex.remote.domain.AppFontSettings
@@ -80,6 +96,7 @@ import com.codex.remote.i18n.LocalAppLanguage
 import com.codex.remote.i18n.LocalLanguageTranslator
 import com.codex.remote.i18n.Text
 import com.codex.remote.ui.theme.CodexRadius
+import com.codex.remote.ui.theme.CodexSlider
 import com.codex.remote.ui.theme.CodexSpacing
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +123,7 @@ fun SettingsScreen(
     onSetDataSaverMode: (DataSaverMode) -> Unit,
     onSetSshKeepAliveSeconds: (Int) -> Unit,
     onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetShowThinkingProcess: (Boolean) -> Unit = {},
     onSaveCustomDataSaverSettings: (CustomDataSaverSettings) -> Unit,
     onSetPermissionMode: (PermissionMode) -> Unit,
     onSetAppLanguage: (AppLanguage) -> Unit = {},
@@ -191,6 +209,18 @@ fun SettingsScreen(
                         title = "字号",
                         subtitle = fontSettingsSummary(state.fontSettings),
                         onClick = { showFontSettings = true },
+                    )
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        icon = { Icon(Icons.Outlined.Psychology, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                        title = "显示思考过程",
+                        subtitle = if (state.showThinkingProcess) {
+                            "显示思考过程和运行的命令"
+                        } else {
+                            "仅显示“思考中”，思考过程和命令折叠"
+                        },
+                        checked = state.showThinkingProcess,
+                        onCheckedChange = onSetShowThinkingProcess,
                     )
                     SettingsDivider()
                     SettingsRow(
@@ -624,17 +654,95 @@ private fun FontScaleSlider(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(
+        CodexDesignSlider(
             value = value,
             onValueChange = { onValueChange((it * 20).roundToInt() / 20f) },
             valueRange = AppFontSettings.MIN_SCALE..AppFontSettings.MAX_SCALE,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.onSurface,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
+            contentDescription = title,
         )
     }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun CodexDesignSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val dragged by interactionSource.collectIsDraggedAsState()
+    val active = pressed || dragged
+    val thumbWidth by animateDpAsState(
+        targetValue = if (active) CodexSlider.pressedThumbWidth else CodexSlider.thumbWidth,
+        label = "sliderThumbWidth",
+    )
+    val thumbHeight by animateDpAsState(
+        targetValue = if (active) CodexSlider.pressedThumbHeight else CodexSlider.thumbHeight,
+        label = "sliderThumbHeight",
+    )
+    val thumbCorner by animateDpAsState(
+        targetValue = if (active) CodexSlider.pressedThumbCorner else CodexSlider.thumbCorner,
+        label = "sliderThumbCorner",
+    )
+    val indicatorWidth by animateDpAsState(
+        targetValue = if (active) CodexSlider.pressedIndicatorWidth else CodexSlider.indicatorWidth,
+        label = "sliderIndicatorWidth",
+    )
+    val indicatorHeight by animateDpAsState(
+        targetValue = if (active) CodexSlider.pressedIndicatorHeight else CodexSlider.indicatorHeight,
+        label = "sliderIndicatorHeight",
+    )
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val thumbShape = RoundedCornerShape(thumbCorner)
+    val thumbContainer = if (dark) Color(0xFF3A3A3C) else Color.White
+    val thumbBorder = if (dark) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.08f)
+    val inactiveTrack = if (dark) Color(0xFF3A3A3C) else Color(0xFFC7C7CC)
+    val activeTrack = MaterialTheme.colorScheme.primary
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth().height(CodexSlider.touchHeight).semantics {
+            this.contentDescription = contentDescription
+        },
+        valueRange = valueRange,
+        interactionSource = interactionSource,
+        thumb = {
+            Box(
+                modifier = Modifier
+                    .shadow(3.dp, thumbShape)
+                    .size(thumbWidth, thumbHeight)
+                    .clip(thumbShape)
+                    .background(thumbContainer)
+                    .border(1.dp, thumbBorder, thumbShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(indicatorWidth, indicatorHeight)
+                        .clip(RoundedCornerShape(CodexRadius.capsule))
+                        .background(activeTrack),
+                )
+            }
+        },
+        track = { sliderState ->
+            val range = sliderState.valueRange
+            val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
+            val fraction = ((sliderState.value - range.start) / span).coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxWidth().height(CodexSlider.trackHeight)) {
+                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(color = inactiveTrack, cornerRadius = radius)
+                drawRoundRect(
+                    color = activeTrack,
+                    size = Size(size.width * fraction, size.height),
+                    cornerRadius = radius,
+                )
+            }
+        },
+    )
 }
 
 @Composable
