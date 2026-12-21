@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
@@ -147,6 +148,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -158,6 +160,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
@@ -166,6 +169,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -189,6 +193,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.codex.remote.domain.AppUiState
 import com.codex.remote.remotePathWithinRoot
@@ -2595,6 +2601,9 @@ private fun TimelineImageAttachmentView(attachment: ComposerImageAttachment) {
     var image by remember(attachment.id, attachment.dataUrl) {
         mutableStateOf<ImageBitmap?>(null)
     }
+    var showPreview by remember(attachment.id, attachment.dataUrl) {
+        mutableStateOf(false)
+    }
     LaunchedEffect(attachment.id, attachment.dataUrl) {
         image = withContext(Dispatchers.IO) {
             decodeComposerImageDataUrl(attachment.dataUrl, maxDimension = 1_024)
@@ -2605,9 +2614,12 @@ private fun TimelineImageAttachmentView(attachment: ComposerImageAttachment) {
         ComposeImage(
             bitmap = bitmap,
             contentDescription = attachment.displayName.ifBlank { "图片" },
-            modifier = Modifier.widthIn(max = 320.dp)
+            modifier = Modifier
+                .widthIn(max = 320.dp)
                 .heightIn(max = 320.dp)
-                .clip(RoundedCornerShape(CodexRadius.card)),
+                .clip(RoundedCornerShape(CodexRadius.card))
+                .clickable { showPreview = true }
+                .testTag("timeline-image-${attachment.id}"),
             contentScale = ContentScale.Fit,
         )
     } else {
@@ -2628,6 +2640,15 @@ private fun TimelineImageAttachmentView(attachment: ComposerImageAttachment) {
                 )
             }
         }
+    }
+    if (showPreview) {
+        ImagePreviewDialog(
+            title = attachment.displayName.ifBlank { "图片" },
+            loadImage = {
+                decodeComposerImageDataUrl(attachment.dataUrl, maxDimension = 4_096)
+            },
+            onDismiss = { showPreview = false },
+        )
     }
 }
 
@@ -3035,6 +3056,7 @@ private fun RemoteImageAttachment(
         state.asset != null -> {
             val asset = state.asset
             var image by remember(asset.localPath, dataSaverActive) { mutableStateOf<ImageBitmap?>(null) }
+            var showPreview by remember(asset.localPath) { mutableStateOf(false) }
             LaunchedEffect(asset.localPath, dataSaverActive) {
                 image = withContext(Dispatchers.IO) {
                     val maxDimension = if (dataSaverActive) 1_536 else 2_048
@@ -3052,7 +3074,7 @@ private fun RemoteImageAttachment(
                             contentDescription = reference.label,
                             modifier = Modifier.fillMaxWidth().height(previewHeight)
                                 .clip(RoundedCornerShape(CodexRadius.card))
-                                .clickable { launchRemoteFile(context, asset, share = false) }
+                                .clickable { showPreview = true }
                                 .testTag("remote-image-${reference.remotePath}"),
                             contentScale = ContentScale.Fit,
                         )
@@ -3080,6 +3102,17 @@ private fun RemoteImageAttachment(
                         Text("保存 / 分享")
                     }
                 }
+            }
+            if (showPreview) {
+                ImagePreviewDialog(
+                    title = reference.label,
+                    loadImage = {
+                        decodeSampledRemoteImage(asset.localPath, maxDimension = 4_096)?.asImageBitmap()
+                    },
+                    onDismiss = { showPreview = false },
+                    secondaryActionLabel = "保存 / 分享",
+                    onSecondaryAction = { launchRemoteFile(context, asset, share = true) },
+                )
             }
         }
     }
@@ -3175,7 +3208,7 @@ private fun RemoteFileDialog(
     val asset = state?.asset
     var showMediaPreview by remember(asset?.localPath) { mutableStateOf(false) }
     val previewableMedia = asset?.mimeType?.let {
-        it.startsWith("audio/") || it.startsWith("video/")
+        it.startsWith("audio/") || it.startsWith("video/") || it.startsWith("image/")
     } == true
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -3249,6 +3282,16 @@ private fun MediaPreviewDialog(
     asset: RemoteAsset,
     onDismiss: () -> Unit,
 ) {
+    if (asset.mimeType.startsWith("image/")) {
+        ImagePreviewDialog(
+            title = asset.displayName,
+            loadImage = {
+                decodeSampledRemoteImage(asset.localPath, maxDimension = 4_096)?.asImageBitmap()
+            },
+            onDismiss = onDismiss,
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -3268,6 +3311,122 @@ private fun MediaPreviewDialog(
             TextButton(onClick = onDismiss) { Text("关闭") }
         },
     )
+}
+
+@Composable
+private fun ImagePreviewDialog(
+    title: String,
+    loadImage: () -> ImageBitmap?,
+    onDismiss: () -> Unit,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+) {
+    var bitmap by remember(title) { mutableStateOf<ImageBitmap?>(null) }
+    var loading by remember(title) { mutableStateOf(true) }
+    var scale by remember(title) { mutableFloatStateOf(1f) }
+    var offset by remember(title) { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(title) {
+        loading = true
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching { loadImage() }.getOrNull()
+        }
+        loading = false
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .testTag("image-preview"),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    TextButton(onClick = onSecondaryAction) {
+                        Text(secondaryActionLabel, color = Color.White)
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("image-preview-close")) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "关闭图片预览",
+                        tint = Color.White,
+                    )
+                }
+            }
+            val current = bitmap
+            when {
+                loading -> CircularProgressIndicator(
+                    Modifier.align(Alignment.Center),
+                    color = Color.White,
+                )
+                current == null -> Text(
+                    "无法加载图片",
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color.White,
+                )
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 52.dp)
+                            .pointerInput(title) {
+                                detectTransformGestures { centroid, pan, zoom, _ ->
+                                    val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                                    if (nextScale <= 1.01f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        val maxX = (size.width * (nextScale - 1f)) / 2f
+                                        val maxY = (size.height * (nextScale - 1f)) / 2f
+                                        val zoomRatio = nextScale / scale
+                                        offset = Offset(
+                                            x = (offset.x + pan.x + (centroid.x - size.width / 2f) * (zoomRatio - 1f))
+                                                .coerceIn(-maxX, maxX),
+                                            y = (offset.y + pan.y + (centroid.y - size.height / 2f) * (zoomRatio - 1f))
+                                                .coerceIn(-maxY, maxY),
+                                        )
+                                        scale = nextScale
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ComposeImage(
+                            bitmap = current,
+                            contentDescription = title,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = offset.x
+                                    translationY = offset.y
+                                }
+                                .testTag("image-preview-image"),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

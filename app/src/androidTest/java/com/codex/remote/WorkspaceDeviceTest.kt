@@ -749,6 +749,79 @@ val answer = 42
         composeRule.onNodeWithText("开始审查").assertExists()
     }
 
+    @Test
+    fun conversationImagesOpenFullPreview() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val bitmap = Bitmap.createBitmap(48, 32, Bitmap.Config.ARGB_8888)
+        Canvas(bitmap).drawColor(Color.rgb(20, 120, 220))
+        val encoded = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, encoded)
+        val dataUrl = "data:image/png;base64," +
+            android.util.Base64.encodeToString(encoded.toByteArray(), android.util.Base64.NO_WRAP)
+        val remoteFile = File(context.cacheDir, "conversation-preview-test.png")
+        remoteFile.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val state = mutableStateOf(
+            baseState(
+                timeline = listOf(
+                    TimelineItem(
+                        id = "user-image-msg",
+                        kind = TimelineKind.USER,
+                        body = "看图",
+                        images = listOf(
+                            ComposerImageAttachment(
+                                id = "img-1",
+                                displayName = "sample.png",
+                                mimeType = "image/png",
+                                dataUrl = dataUrl,
+                            ),
+                        ),
+                    ),
+                    TimelineItem(
+                        id = "assistant-image-msg",
+                        kind = TimelineKind.AGENT,
+                        body = "![remote](/workspace/demo/remote-sample.png)",
+                    ),
+                ),
+            ).copy(
+                remoteAssets = mapOf(
+                    "/workspace/demo/remote-sample.png" to com.codex.remote.domain.RemoteAssetState(
+                        asset = com.codex.remote.domain.RemoteAsset(
+                            remotePath = "/workspace/demo/remote-sample.png",
+                            localPath = remoteFile.absolutePath,
+                            displayName = "remote-sample.png",
+                            mimeType = "image/png",
+                        ),
+                    ),
+                ),
+            ),
+        )
+        show(state)
+
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("timeline-image-img-1").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("timeline-image-img-1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("image-preview-image").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("image-preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("image-preview-close").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("image-preview").fetchSemanticsNodes().isEmpty()
+        }
+
+        scrollTo("remote-image-/workspace/demo/remote-sample.png")
+        composeRule.onNodeWithTag("remote-image-/workspace/demo/remote-sample.png").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("image-preview-image").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("image-preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("image-preview-close").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("image-preview").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     private fun scrollTo(tag: String) {
         composeRule.onNodeWithTag(CONVERSATION_LIST).performScrollToNode(hasTestTag(tag))
         composeRule.onNodeWithTag(tag).assertIsDisplayed()
