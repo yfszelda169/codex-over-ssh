@@ -187,6 +187,7 @@ class CodexRpcClient(
             )
                 .array("data")
                 .mapNotNull(::parseThread)
+                .distinctBy { it.id }
         }
         return collectAllThreadPages { cursor ->
             val result = request(

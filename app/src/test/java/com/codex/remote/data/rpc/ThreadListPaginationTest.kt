@@ -1,6 +1,7 @@
 package com.codex.remote.data.rpc
 
 import com.codex.remote.BuildConfig
+import com.codex.remote.mergeRemoteThreads
 import com.codex.remote.domain.RemoteThread
 import com.codex.remote.domain.RemoteModel
 import com.codex.remote.domain.ComposerMention
@@ -247,6 +248,17 @@ class ThreadListPaginationTest {
         assertEquals(listOf(null, "page-2"), requestedCursors)
         assertEquals(listOf("overlap", "one", "three"), threads.map { it.id })
         assertEquals(40, threads.first().updatedAt)
+    }
+
+    @Test
+    fun mergeRemoteThreadsRemovesDuplicatesFromFreshAndExistingLists() {
+        val merged = mergeRemoteThreads(
+            fresh = listOf(thread("dup", 30), thread("dup", 31), thread("fresh", 25)),
+            existing = listOf(thread("dup", 20), thread("old", 10), thread("old", 11)),
+        )
+
+        assertEquals(listOf("dup", "fresh", "old"), merged.map { it.id })
+        assertEquals(3, merged.size)
     }
 
     @Test

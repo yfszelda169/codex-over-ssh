@@ -709,7 +709,7 @@ private fun WorkspaceSidebar(
     var searchQuery by rememberSaveable(state.activeConnection?.id) { mutableStateOf("") }
     val filteredThreads = remember(state.threads, searchQuery) {
         val query = searchQuery.trim()
-        val sorted = state.threads.sortedByDescending { it.updatedAt }
+        val sorted = state.threads.distinctBy { it.id }.sortedByDescending { it.updatedAt }
         if (query.isEmpty()) sorted
         else sorted.filter { it.title.contains(query, true) || it.cwd.contains(query, true) }
     }

@@ -6,7 +6,7 @@ Your phone handles viewing, composing, files, and approvals. Code, credentials, 
 
 [中文](README.md) | [**English**](README.en.md)
 
-> Current version: `0.5.13`
+> Current version: `0.5.14`
 >
 > [Privacy Policy](PRIVACY.md)
 
