@@ -6,7 +6,7 @@
 
 [**中文**](README.md) | [English](README.en.md)
 
-> 当前版本：`0.5.14`
+> 当前版本：`0.5.15`
 >
 > [隐私政策](PRIVACY.md)
 

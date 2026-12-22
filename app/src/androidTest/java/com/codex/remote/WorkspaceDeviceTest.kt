@@ -127,6 +127,26 @@ class WorkspaceDeviceTest {
     }
 
     @Test
+    fun recentThreadRowsUseCompactLeadingInset() {
+        show(mutableStateOf(readmeState()))
+        if (composeRule.onAllNodesWithContentDescription("打开会话").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithContentDescription("打开会话").performClick()
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("修复登录模块并发问题").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val sectionLeft = composeRule.onNodeWithText("最近").fetchSemanticsNode().boundsInRoot.left
+        val rowTitleLeft = composeRule.onNodeWithTag("sidebar-thread-title-readme-login", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.left
+        val maxInset = with(composeRule.density) { 20.dp.toPx() }
+        assertTrue(
+            "Recent thread row starts ${rowTitleLeft - sectionLeft}px right of its section label",
+            rowTitleLeft - sectionLeft <= maxInset,
+        )
+    }
+
+    @Test
     fun localizedWorkspaceRendersInEnglish() {
         show(mutableStateOf(readmeState()), language = AppLanguage.ENGLISH)
 

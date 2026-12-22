@@ -894,7 +894,7 @@ private fun ThreadSidebarRow(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(CodexRadius.small))
             .background(if (selected) MaterialTheme.colorScheme.surface else Color.Transparent)
             .clickable(onClick = onSelect)
-            .padding(start = 38.dp, end = 3.dp, top = 6.dp, bottom = 6.dp),
+            .padding(start = 10.dp, end = 3.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -902,6 +902,7 @@ private fun ThreadSidebarRow(
         Column(Modifier.weight(1f)) {
             Text(
                 thread.title,
+                modifier = Modifier.testTag("sidebar-thread-title-${thread.id}"),
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
